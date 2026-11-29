@@ -138,6 +138,8 @@ done
 
 # run_step <id> [VAR=value ...]: runs the extracted body from $CWD (default
 # the repo root) with fresh GITHUB_OUTPUT / GITHUB_STEP_SUMMARY / stub logs.
+# GH_TOKEN and GITHUB_TOKEN from the caller's shell are removed first; a step
+# gets one only from its VAR=value arguments, which env applies after -u.
 # Sets RC, and leaves $run/{out,summary,stdout} for the assertions.
 run_step() {
   local id="$1"; shift
@@ -146,7 +148,7 @@ run_step() {
   mkdir -p "$run/stub" "$run/temp"
   : > "$run/out"; : > "$run/summary"
   RC=0
-  ( cd "${CWD:-$PWD}" && env PATH="$bin:$PATH" STUB_DIR="$run/stub" RUNNER_TEMP="${TEMP_DIR:-$run/temp}" \
+  ( cd "${CWD:-$PWD}" && env -u GH_TOKEN -u GITHUB_TOKEN PATH="$bin:$PATH" STUB_DIR="$run/stub" RUNNER_TEMP="${TEMP_DIR:-$run/temp}" \
       GITHUB_OUTPUT="$run/out" GITHUB_STEP_SUMMARY="$run/summary" "$@" bash "$work/$id.sh" ) \
     < /dev/null > "$run/stdout" 2>&1 || RC=$?
 }
@@ -391,6 +393,12 @@ listing="$(find "$checkout" "$work/rtemp" -name 'pwned*')"; ok; if [ -n "$listin
 hasnt "$run/stub/opencode-run-env" "GH_TOKEN=" "a GitHub token in the model's environment"
 hasnt "$run/stub/opencode-run-env" "GITHUB_TOKEN=" "a GitHub token in the model's environment"
 has "$run/stdout" "Tokens: 1200 in, 80 out" "token summary"
+# Tokens exported by the shell that runs this test (a Claude Code cloud
+# session sets both) must not reach the step, or the two checks above test
+# the caller's environment instead of the workflow (#158).
+CASE=review/caller-tokens; GH_TOKEN=caller-gh GITHUB_TOKEN=caller-github WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
+hasnt "$run/stub/opencode-run-env" "GH_TOKEN=" "the caller's GH_TOKEN in the model's environment"
+hasnt "$run/stub/opencode-run-env" "GITHUB_TOKEN=" "the caller's GITHUB_TOKEN in the model's environment"
 CASE=review/no-findings-file; review_step; rc 1; error "finished without writing .opencode-review/findings.json"
 CASE=review/planted-file-removed; PLANT='{"summary":"planted by the PR","findings":[]}' review_step; rc 1; error "finished without writing"
 ok; [ ! -e "$work/rtemp/opencode-review/findings.json" ] || fail "a findings file the checkout carried was published"

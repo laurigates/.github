@@ -25,10 +25,10 @@ on:
         required: false
         default: 'ubuntu-latest'
       model:
-        description: 'Model to use, in provider/model form'
+        description: 'Model to use, in provider/model form. The default is the one reusable-opencode-review.yml uses: free on OpenCode for a limited time, and OpenCode states its provider keeps no data and does not train on it. A model OpenCode no longer lists fails the run and the error is posted as a comment'
         type: string
         required: false
-        default: 'opencode/glm-5.2'
+        default: 'opencode/deepseek-v4.1-flash-free'
       agent:
         description: 'Primary agent to use (falls back to default_agent from config, or "build")'
         type: string
