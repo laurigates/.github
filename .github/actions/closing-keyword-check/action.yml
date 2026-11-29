@@ -1,0 +1,64 @@
+name: Closing keyword check
+description: >-
+  Fail (or warn) when a pull request commit message carries a GitHub closing
+  keyword with an issue reference ("Fixes #12"). GitHub closes the issue when
+  that commit lands on the default branch, whatever the PR body says; with
+  squash_merge_commit_message = COMMIT_MESSAGES the branch commits' messages
+  become the squash body. Runs check.sh, the script the no-closing-keywords
+  pre-commit hook in .pre-commit-hooks.yaml runs at commit-msg.
+
+inputs:
+  number:
+    description: The pull request number.
+    required: true
+  mode:
+    description: '"warn" annotates each offending commit; "error" also fails the step.'
+    required: true
+  token:
+    description: Token that can read the pull request's commits.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # The pulls/N/commits endpoint returns at most 250 commits; a larger PR is
+    # checked on its first 250.
+    - name: Check PR commit messages for closing keywords
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ inputs.number }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          warn) level=warning ;;
+          error) level=error ;;
+          *) echo "::error::mode must be warn or error (got '$MODE')"; exit 1 ;;
+        esac
+        dir=$(mktemp -d)
+        gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits" \
+          --jq '.[] | {sha, message: .commit.message}' >"$dir/commits.jsonl"
+        bad=0
+        i=0
+        while IFS= read -r line; do
+          [ -n "$line" ] || continue
+          i=$((i + 1))
+          sha=$(jq -r .sha <<<"$line")
+          jq -r .message <<<"$line" >"$dir/msg-$i"
+          if ! out=$("$GITHUB_ACTION_PATH/check.sh" "$dir/msg-$i" 2>/dev/null); then
+            bad=1
+            while IFS= read -r hit; do
+              # hit is "<file>:<line>:<text>"; report the commit and the text.
+              text=${hit#"$dir/msg-$i:"}
+              echo "::$level title=Closing keyword in commit ${sha:0:7}::${sha:0:7} line ${text%%:*}: ${text#*:}"
+            done <<<"$out"
+          fi
+        done <"$dir/commits.jsonl"
+        echo "Checked $i commit message(s)."
+        if [ "$bad" -eq 1 ]; then
+          echo "A closing keyword in a commit message closes the issue when the commit lands on the default branch. Reword those commits to 'Refs #N' and keep 'Fixes #N' in the PR body."
+          [ "$MODE" = warn ] || exit 1
+        fi

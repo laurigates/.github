@@ -32,7 +32,7 @@ without having called anything.
 
 | Workflow | Description |
 |----------|-------------|
-| `reusable-enforce-conventional-commits.yml` | Rewrites a PR title into conventional-commit form; optional squash-message parse check ([releases.md](releases.md#squash-commit-parse-check)) |
+| `reusable-enforce-conventional-commits.yml` | Rewrites a PR title into conventional-commit form; optional squash-message parse check ([releases.md](releases.md#squash-commit-parse-check)); optional closing-keyword check over PR commit messages ([pre-commit-hooks.md](pre-commit-hooks.md)) |
 | `reusable-merge-method.yml` | Posts a `merge-method` check naming the merge button to press and applies a `merge:rebase` / `merge:squash` label ([releases.md](releases.md#merge-method)) |
 | `reusable-issue-labels.yml` | Applies type and routing labels from the repo's taxonomy, clears `blocked`, audits label gaps; no model ([issue-labels.md](issue-labels.md)) |
 | `reusable-auto-resolve-conflicts.yml` | On each push to the base, merges the base into every conflicting PR and has Claude resolve the conflicts |

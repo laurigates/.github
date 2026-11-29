@@ -4,6 +4,9 @@ paths:
   - ".github/workflows/reusable-release-please.yml"
   - ".github/actions/squash-message-check/**"
   - ".github/tests/squash-message-check/**"
+  - ".github/actions/closing-keyword-check/**"
+  - ".github/tests/closing-keyword-check/**"
+  - ".pre-commit-hooks.yaml"
 ---
 
 # `reusable-enforce-conventional-commits.yml`
@@ -14,3 +17,5 @@ paths:
   - **`PARSER_VERSION` follows the release-please-action pin.** `googleapis/release-please-action@v4.4.1` in `reusable-release-please.yml` resolves release-please 17.3.0, which bundles parser 0.4.1; bump them together
 
   `.github/tests/squash-message-check/run.sh` runs the action's shipped install and parse steps against fixture bodies, plus the job's validate and PR-read steps against a stub `gh`, and fails when the two pins drift. It needs node, npm and npm registry access
+
+- **`closing-keyword-check` (opt-in `off|warn|error`, default `off`) and the `no-closing-keywords` pre-commit hook share `.github/actions/closing-keyword-check/check.sh`.** The hook (`.pre-commit-hooks.yaml`, stage `commit-msg`, `language: script`) runs it on the message file; the job runs it on every PR commit message from `gh api --paginate repos/$REPO/pulls/$N/commits` (at most 250 commits), because with `COMMIT_MESSAGES` squash those messages land in the squash body and close any issue a keyword references (claude-plugins#3801). Change the matching rules in `check.sh` only; `.github/tests/closing-keyword-check/run.sh` covers both callers. Consumers pin `rev:` to a commit SHA and track `main` with a `git-refs` Renovate custom manager, since this repo has no tags (`docs/pre-commit-hooks.md`)

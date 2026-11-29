@@ -24,6 +24,15 @@ name: Enforce Conventional Commits (Reusable)
 # parsed under a placeholder title, since the parser stops at a bad title.
 # `warn` annotates; `error` fails the job.
 #
+# Opt-in closing-keyword check (`closing-keyword-check: warn | error`, default
+# `off`). GitHub closes an issue when a commit whose message says "Fixes #N"
+# lands on the default branch, whatever the PR body says; with
+# squash_merge_commit_message = COMMIT_MESSAGES every branch commit message
+# becomes the squash body. A third job runs every PR commit message through
+# .github/actions/closing-keyword-check, the script the no-closing-keywords
+# pre-commit hook runs locally, as a backstop for commits made without the
+# hook (bots, cloud sessions, --no-verify).
+#
 # Example caller:
 #
 #   on:
@@ -35,6 +44,7 @@ name: Enforce Conventional Commits (Reusable)
 #       uses: laurigates/.github/.github/workflows/reusable-enforce-conventional-commits.yml@main
 #       with:
 #         squash-message-check: warn   # only with squash_merge_commit_message = PR_BODY
+#         closing-keyword-check: error
 
 on:
   workflow_call:
@@ -50,6 +60,15 @@ on:
           72 columns as GitHub wraps it) with release-please's parser. Only for
           repos with squash_merge_commit_message = PR_BODY. "warn" annotates,
           "error" fails the job, "off" disables the check.
+        required: false
+        type: string
+        default: 'off'
+      closing-keyword-check:
+        description: >-
+          Check every PR commit message for a closing keyword with an issue
+          reference ("Fixes #12"), which closes the issue when the commit lands
+          on the default branch. "warn" annotates, "error" fails the job, "off"
+          disables the check.
         required: false
         type: string
         default: 'off'
@@ -379,3 +398,32 @@ jobs:
           number: ${{ fromJSON(steps.pr.outputs.pr).number }}
           mode: ${{ inputs.squash-message-check }}
           title-reported: ${{ needs.fix-pr-title.result == 'failure' }}
+
+  closing-keyword-check:
+    name: No closing keywords in commits
+    if: ${{ inputs.closing-keyword-check != 'off' }}
+    # ubuntu-slim: gh and jq only.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      # Anything but warn|error is a hard error, so a typo cannot silently
+      # pass as a check that never runs.
+      - name: Validate closing-keyword-check
+        env:
+          MODE: ${{ inputs.closing-keyword-check }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            warn | error) echo "closing-keyword-check: $MODE" ;;
+            *)
+              echo "::error::closing-keyword-check must be one of off, warn, error (got '$MODE')"
+              exit 1
+              ;;
+          esac
+
+      # Fully qualified: a ./ path would resolve against the caller's checkout.
+      - name: Check PR commit messages
+        uses: laurigates/.github/.github/actions/closing-keyword-check@main
+        with:
+          number: ${{ github.event.pull_request.number }}
+          mode: ${{ inputs.closing-keyword-check }}

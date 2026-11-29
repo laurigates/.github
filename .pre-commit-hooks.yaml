@@ -1,0 +1,25 @@
+# pre-commit hooks this repository publishes for consumer repos.
+#
+#   default_install_hook_types: [pre-commit, commit-msg]
+#   repos:
+#     - repo: https://github.com/laurigates/.github
+#       rev: <40-hex commit SHA of main>
+#       hooks:
+#         - id: no-closing-keywords
+#
+# This repository has no tags, so Renovate's pre-commit manager cannot bump
+# the rev; a consumer tracks main's digest with a git-refs custom manager
+# (docs/pre-commit-hooks.md).
+
+- id: no-closing-keywords
+  name: no closing keywords (Fixes #N) in commit messages
+  description: >-
+    Rejects close/fix/resolve keywords (and their -s/-d forms) followed by an
+    issue reference in a commit message. GitHub closes the issue when such a
+    commit lands on the default branch, whatever the PR body says. Use
+    "Refs #N" in commits and closing keywords in the PR body only. The same
+    script backs the closing-keyword-check job of
+    reusable-enforce-conventional-commits.yml.
+  entry: .github/actions/closing-keyword-check/check.sh
+  language: script
+  stages: [commit-msg]

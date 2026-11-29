@@ -60,7 +60,7 @@ The workflow catalog is [docs/workflows.md](docs/workflows.md). What each workfl
 | `workflow-claude-code-action.md` | every `anthropics/claude-code-action` step: the `additional_permissions` trap |
 | `workflow-auto-fix.md` | `reusable-auto-fix.yml` |
 | `workflow-auto-resolve-conflicts.md` | `reusable-auto-resolve-conflicts.yml` |
-| `workflow-conventional-commits.md` | `reusable-enforce-conventional-commits.yml`, `.github/actions/squash-message-check` |
+| `workflow-conventional-commits.md` | `reusable-enforce-conventional-commits.yml`, `.github/actions/squash-message-check`, `.github/actions/closing-keyword-check`, `.pre-commit-hooks.yaml` |
 | `workflow-merge-method.md` | `reusable-merge-method.yml` |
 | `workflow-issue-enrich.md` | `reusable-issue-enrich.yml` |
 | `workflow-changelog-review.md` | `reusable-changelog-review.yml` |

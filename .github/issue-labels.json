@@ -79,6 +79,8 @@
         ".github/workflows/reusable-auto-merge-image-updater.yml",
         ".github/actions/squash-message-check/**",
         ".github/tests/squash-message-check/**",
+        ".github/actions/closing-keyword-check/**",
+        ".github/tests/closing-keyword-check/**",
         ".github/tests/merge-method/**",
         ".github/tests/fix-release-conflicts-token-scopes/**",
         ".github/tests/auto-merge-retry/**",
@@ -95,6 +97,7 @@
         "merge-method",
         "reusable-merge-method",
         "squash-message-check",
+        "closing-keyword-check",
         "npm-publish",
         "auto-merge-image-updater"
       ]
