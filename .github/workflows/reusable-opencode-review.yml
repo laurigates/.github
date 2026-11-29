@@ -357,7 +357,7 @@ jobs:
         id: install
         if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
         env:
-          OPENCODE_VERSION: '1.19.4'
+          OPENCODE_VERSION: '1.19.6'
           OPENCODE_SHA256: '849bd6b3d959a1d2ef200ed1634a51c79a45ca236aa26665d75debd694805cce'
         run: |
           set -euo pipefail
