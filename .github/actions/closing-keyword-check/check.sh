@@ -10,7 +10,7 @@
 #
 # Matched: close/closes/closed, fix/fixes/fixed, resolve/resolves/resolved, any
 # case, an optional colon, whitespace, then #N, owner/repo#N, GH-N or a
-# github.com issue/pull URL. A keyword inside a longer word ("prefixes #3") or
+# github.com issue/pull URL. Before #N the whitespace is optional ("Fixes#12"). A keyword inside a longer word ("prefixes #3") or
 # not directly followed by a reference ("fixed in #3") is allowed, as GitHub
 # does not close on those.
 #
@@ -26,7 +26,7 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
-PATTERN='(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+(#[0-9]+|[[:alnum:]_.-]+/[[:alnum:]_.-]+#[0-9]+|https?://github\.com/[^/[:space:]]+/[^/[:space:]]+/(issues|pull)/[0-9]+|gh-[0-9]+)'
+PATTERN='(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?([[:space:]]*#[0-9]+|[[:space:]]+([[:alnum:]_.-]+/[[:alnum:]_.-]+#[0-9]+|https?://github\.com/[^/[:space:]]+/[^/[:space:]]+/(issues|pull)/[0-9]+|gh-[0-9]+))'
 
 found=0
 for file in "$@"; do

@@ -67,6 +67,7 @@ for kw in close closes closed fix fixes fixed resolve resolves resolved Fixes FI
   expect 1 "kw-$kw" ":3:"
 done
 msg colon "fix: thing\n\nFixes: #12\n";                        expect 1 colon "Fixes: #12"
+msg nospace "fix: thing\n\nFixes#12\n";                       expect 1 nospace "Fixes#12"
 msg cross "fix: thing\n\nFixes laurigates/claude-plugins#3801\n"; expect 1 cross "laurigates/claude-plugins#3801"
 msg url "fix: thing\n\nCloses https://github.com/laurigates/dotfiles/issues/7\n"; expect 1 url "issues/7"
 msg gh "fix: thing\n\nresolves GH-9\n";                        expect 1 gh "GH-9"
@@ -80,6 +81,7 @@ msg refs "fix: thing\n\nRefs #1\n";                            expect 0 refs
 msg prose "fix: thing\n\nThis fixes the parser on empty input.\n"; expect 0 prose
 msg prose-later "fix: thing\n\nFixed in a later step; see #3 for context.\n"; expect 0 prose-later
 msg wordpart "fix: thing\n\nprefixes #3 and suffixes #4 are kept\n"; expect 0 wordpart
+msg wordpart-nospace "fix: thing\n\nbranch hotfix#3 and prefix#4\n"; expect 0 wordpart-nospace
 msg nonum "fix: thing\n\nCloses the gap\n";                    expect 0 nonum
 msg comment "fix: thing\n\n# Fixes #1 (a git template comment)\n"; expect 0 comment
 msg scissors "fix: thing\n\n# ------------------------ >8 ------------------------\ndiff\n+Fixes #1\n"; expect 0 scissors
