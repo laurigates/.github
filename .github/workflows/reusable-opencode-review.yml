@@ -357,8 +357,8 @@ jobs:
         id: install
         if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
         env:
-          OPENCODE_VERSION: '1.19.4'
-          OPENCODE_SHA256: '849bd6b3d959a1d2ef200ed1634a51c79a45ca236aa26665d75debd694805cce'
+          OPENCODE_VERSION: '1.19.6'
+          OPENCODE_SHA256: '47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057'
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/opencode-cli"
