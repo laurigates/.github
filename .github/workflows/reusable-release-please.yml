@@ -72,6 +72,9 @@ on:
       missed_release:
         description: 'true when releasable commits were pushed but release-please produced neither a release PR nor a release'
         value: ${{ jobs.release-please.outputs.missed_release }}
+      untagged_release:
+        description: 'true when a merged release PR still carries autorelease: pending after release-please ran (it could not tag it)'
+        value: ${{ jobs.release-please.outputs.untagged_release }}
 
 # Prevent concurrent runs racing on the release-please branch.
 concurrency:
@@ -94,6 +97,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       missed_release: ${{ steps.missed-release.outputs.missed_release }}
+      untagged_release: ${{ steps.untagged-release.outputs.untagged_release }}
     steps:
       - name: Generate GitHub App token
         id: app-token
@@ -165,6 +169,67 @@ jobs:
               echo "::warning::Could not assign '$ASSIGNEES' to PR #$n — check the usernames exist and have repository access, and that the token grants issues:write."
             fi
           done
+
+      # A merged release PR that release-please could not tag keeps its
+      # `autorelease: pending` label, and release-please then aborts every later
+      # run ("There are untagged, merged release PRs outstanding"), so no new
+      # release PR opens either. The merge commit is a chore, so the releasable-
+      # commit guard below reads that push as "nothing releasable" (#191). A
+      # successful run relabels the PR `autorelease: tagged` before this step.
+      - name: Check for merged release PRs release-please did not tag
+        id: untagged-release
+        if: >-
+          github.event_name == 'push' &&
+          inputs.missed-release-check != 'off' &&
+          steps.release.outputs.releases_created != 'true'
+        env:
+          GH_TOKEN: ${{ inputs.app-id != '' && steps.app-token.outputs.token || github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          MODE: ${{ inputs.missed-release-check }}
+        run: |
+          set -euo pipefail
+
+          if [ "$MODE" != 'warn' ] && [ "$MODE" != 'error' ]; then
+            echo "::error::missed-release-check must be one of warn, error, off (got '$MODE')"
+            exit 1
+          fi
+
+          if ! PENDING=$(gh pr list --repo "$REPO" --state merged --base "$BRANCH" \
+            --label 'autorelease: pending' --limit 20 --json number,title,mergedAt); then
+            echo "::notice::Could not list merged release PRs — skipping untagged-release check."
+            exit 0
+          fi
+
+          COUNT=$(printf '%s' "$PENDING" | jq 'length')
+          if [ "$COUNT" -eq 0 ]; then
+            echo "untagged_release=false" >> "$GITHUB_OUTPUT"
+            echo "No merged release PR is waiting for a tag."
+            exit 0
+          fi
+
+          echo "untagged_release=true" >> "$GITHUB_OUTPUT"
+          LIST=$(printf '%s' "$PENDING" | jq -r '.[] | "- #\(.number) \(.title) (merged \(.mergedAt))"')
+
+          {
+            echo "### release-please did not tag $COUNT merged release PR(s)"
+            echo
+            echo "$LIST"
+            echo
+            echo "These PRs still carry \`autorelease: pending\`, so release-please aborts"
+            echo "every run until they are tagged. Check this run's release-please log for"
+            echo "the reason (for example \`PR component: undefined does not match configured"
+            echo "component\`), fix it, then create the tag and release by hand or relabel the PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "$LIST"
+
+          MSG="release-please did not tag $COUNT merged release PR(s) still labelled 'autorelease: pending' — check the release-please log."
+          if [ "$MODE" = 'error' ]; then
+            echo "::error::$MSG"
+            exit 1
+          fi
+          echo "::warning::$MSG"
 
       # release-please can drop every commit in the pushed range and still exit
       # green — e.g. its conventional-commit parser throws on a squash body (repos
