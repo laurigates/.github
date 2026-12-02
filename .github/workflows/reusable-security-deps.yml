@@ -104,7 +104,7 @@ jobs:
       - name: Install osv-scanner
         env:
           OSV_SCANNER_VERSION: '2.7.1'
-          OSV_SCANNER_SHA256: '160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b'
+          OSV_SCANNER_SHA256: 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/osv-scanner-bin"

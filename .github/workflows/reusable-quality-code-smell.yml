@@ -308,7 +308,7 @@ jobs:
           FILE_PATTERNS: ${{ inputs.file-patterns }}
           GIT_GLOB_PATHSPECS: '1'
           RUFF_VERSION: '0.17.6'
-          RUFF_SHA256: '3ab2b34aeacdbc1ea5c529cdbda3e05792633d587228123fd09f3b5a0facb27a'
+          RUFF_SHA256: '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3'
           RUFF_SELECT: 'C901,ERA001,PLR0913,PLR2004,S110,S112,T201,T203,TD003'
         run: |
           set -euo pipefail
