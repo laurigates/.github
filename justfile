@@ -128,9 +128,15 @@ lint:
         echo "$errors file(s) have YAML errors."
         exit 1
     fi
-    if command -v mise >/dev/null 2>&1; then
+    # The pinned version on PATH wins, so a machine where `mise exec` cannot
+    # reach the GitHub API (a Claude Code cloud session's proxy, #159) still
+    # lints. mise comes next; another version on PATH is used with a warning.
+    if actionlint --version 2>/dev/null | grep -Fxq "v{{ actionlint_version }}"; then
+        al=(actionlint)
+    elif command -v mise >/dev/null 2>&1; then
         al=(mise exec "aqua:rhysd/actionlint@{{ actionlint_version }}" -- actionlint)
     elif command -v actionlint >/dev/null 2>&1; then
+        echo "warning: actionlint on PATH is not v{{ actionlint_version }}; CI may disagree" >&2
         al=(actionlint)
     else
         echo "actionlint not found: install mise or actionlint {{ actionlint_version }}" >&2
@@ -144,9 +150,12 @@ lint:
     # The tracked scripts and tests get shellcheck at warning severity; the
     # SC2016 notes (deliberate single quotes around jq/awk/yq programs) stay
     # out of the gate. lint.yml's shellcheck step runs the same command.
-    if command -v mise >/dev/null 2>&1; then
+    if shellcheck --version 2>/dev/null | grep -Fxq "version: {{ shellcheck_version }}"; then
+        sc=(shellcheck)
+    elif command -v mise >/dev/null 2>&1; then
         sc=(mise exec "aqua:koalaman/shellcheck@{{ shellcheck_version }}" -- shellcheck)
     elif command -v shellcheck >/dev/null 2>&1; then
+        echo "warning: shellcheck on PATH is not {{ shellcheck_version }}; CI may disagree" >&2
         sc=(shellcheck)
     else
         echo "shellcheck not found: install mise or shellcheck {{ shellcheck_version }}" >&2

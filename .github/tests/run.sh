@@ -18,6 +18,18 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# The tests need mikefarah yq v4. The Python wrapper also named yq (jq-based,
+# e.g. /usr/bin/yq 0.0.0 in a Claude Code cloud session) makes most of them
+# fail with messages that read like broken workflows (#159), so stop once here.
+yq_version="$(yq --version 2>&1 || true)"
+case "$yq_version" in
+  *mikefarah*" version v4."*) ;;
+  *)
+    echo "ERROR: the tests need mikefarah yq v4; 'yq --version' printed: ${yq_version:-nothing}. Install it (mise use -g aqua:mikefarah/yq, or go install github.com/mikefarah/yq/v4@latest) ahead of it on PATH." >&2
+    exit 1
+    ;;
+esac
+
 tests=""
 if [ "$#" -gt 0 ]; then
   for name in "$@"; do
