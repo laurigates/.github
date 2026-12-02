@@ -6,7 +6,9 @@
 # bodies that interpolate `${{ inputs.* }}` directly instead of reading them
 # through `env:`. 17 such bodies in 13 files predate this test; they are
 # allowlisted by file and count below, so the scan fails when any file gains
-# one and when a new file (reusable-bun-ci.yml included) has any.
+# one and when a new file (reusable-bun-ci.yml included) has any. A count must
+# equal the file's real one: an entry left above it after a fix would let the
+# file regress back up unnoticed (#171).
 #
 # Part 2 pins reusable-bun-ci.yml's static contract: permissions, secrets,
 # pinning, concurrency, the setup-bun inputs, and the documented input set
@@ -47,7 +49,8 @@ trap 'rm -rf "$TMP"' EXIT
 # ---------------------------------------------------------------------------
 
 # Pre-existing offenders at 0ec8861, counted with count_inputs_in_run below.
-# Lower a count when a file is fixed; never raise one. A file not listed here
+# Lower a count when a file is fixed (the test fails until you do); never raise
+# one. Drop an entry that reaches 0. A file not listed here
 # (reusable-auto-fix.yml, reusable-auto-resolve-conflicts.yml, whose own tests
 # forbid any `${{` in a run body) is allowed none.
 BASELINE='reusable-a11y-aria.yml 1
@@ -55,7 +58,6 @@ reusable-a11y-wcag.yml 1
 reusable-auto-merge-image-updater.yml 1
 reusable-container-build.yml 4
 reusable-container-release.yml 1
-reusable-fix-release-conflicts.yml 0
 reusable-npm-publish.yml 1
 reusable-quality-async.yml 1
 reusable-quality-code-smell.yml 1
@@ -81,6 +83,20 @@ jobs:
 YAML
 expect_eq "control: scan counts exactly the interpolated body" 1 "$(count_inputs_in_run "$TMP/control.yml")"
 
+# Prints the problem with a file's count against its baseline entry, or nothing.
+count_problem() { # file, count, allowed
+  if [ "$2" -gt "$3" ]; then
+    echo "$1: $2 run: bodies interpolate \${{ inputs.* }} (allowed $3). Read the input through env: and reference \$VAR in the script."
+  elif [ "$2" -lt "$3" ]; then
+    echo "$1: $2 run: bodies interpolate \${{ inputs.* }}, below its baseline of $3. Lower that BASELINE entry to $2 (drop it at 0)."
+  fi
+}
+expect_eq "control: a count above the baseline is a problem" 1 \
+  "$(count_problem f.yml 2 1 | grep -c 'allowed 1')"
+expect_eq "control: a count below the baseline is a problem" 1 \
+  "$(count_problem f.yml 0 1 | grep -c 'Lower that BASELINE entry to 0')"
+expect_eq "control: an equal count is not" "" "$(count_problem f.yml 1 1)"
+
 scanned=0
 for f in .github/workflows/*.yml .github/workflows/*.yaml; do
   [ -f "$f" ] || continue
@@ -88,12 +104,18 @@ for f in .github/workflows/*.yml .github/workflows/*.yaml; do
   n=$(count_inputs_in_run "$f")
   allowed=$(printf '%s\n' "$BASELINE" | awk -v b="$(basename "$f")" '$1 == b { print $2 }')
   allowed=${allowed:-0}
-  if [ "$n" -gt "$allowed" ]; then
-    fail "$f: $n run: bodies interpolate \${{ inputs.* }} (allowed $allowed). Read the input through env: and reference \$VAR in the script."
-  fi
+  problem=$(count_problem "$f" "$n" "$allowed")
+  [ -z "$problem" ] || fail "$problem"
   pass
 done
 [ "$scanned" -gt 20 ] || fail "only $scanned workflow files scanned — glob or checkout problem"
+
+# Every entry names a workflow that exists; a stale name would hide nothing
+# today but reads as an allowance.
+while read -r entry _; do
+  [ -f ".github/workflows/$entry" ] || fail "BASELINE names $entry, which is not in .github/workflows/"
+  pass
+done <<<"$BASELINE"
 
 # ---------------------------------------------------------------------------
 # Part 2 — static contract of reusable-bun-ci.yml
