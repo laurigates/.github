@@ -73,7 +73,9 @@ workflow get labels applied and checked from their taxonomy file:
 - **Scheduled audit**: lists open issues with no type label, no routing label,
   `blocked` with no link, an open blocker link without `blocked`, or a `needs:`
   label older than 30 days, in the job summary and one rolling issue. A manual
-  `backfill` run labels open issues that lack a type or routing label.
+  `backfill` run adds or removes `blocked` as each open issue's blocker links
+  say, then labels open issues that lack a type or routing label. Issues no
+  label can be derived for are listed apart and do not use up the run's limit.
 
 The workflow's file header lists which event runs which job.
 

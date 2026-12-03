@@ -22,9 +22,11 @@ name: Issue Labels (Reusable)
 #                                    `pr-labels` is false.
 #   schedule, workflow_dispatch      sweep: `mode: audit` reports label gaps to
 #                                    the job summary and to one rolling issue;
-#                                    `mode: backfill` classifies open issues
-#                                    that lack a type or routing label, at most
-#                                    `max-issues` per run, oldest first.
+#                                    `mode: backfill` adds or removes `blocked`
+#                                    as each open issue's blocked_by links say,
+#                                    then labels open issues that lack a type
+#                                    or routing label, at most `max-issues` per
+#                                    run, oldest first.
 #
 # Every decision is git-plugin/scripts/issue-labels.py in
 # laurigates/claude-plugins, fetched at the commit pinned in `plugins-ref`. The
@@ -44,9 +46,9 @@ name: Issue Labels (Reusable)
 #     by issue or PR number, and no `run:` body contains an expression.
 #   - Additive only. A label is added when its group (type, or one routing
 #     prefix) has none on the item, and only when the label exists in the
-#     repository. The one removal is `blocked`, by the unblock job, for an
-#     issue whose dependency links are all closed. Titles and bodies are never
-#     edited.
+#     repository. The one removal is `blocked`, by the unblock job and by
+#     backfill, for an issue whose dependency links are all closed. Titles and
+#     bodies are never edited.
 #   - Every write uses GITHUB_TOKEN. A label write made with it starts no
 #     workflow, so the labels this workflow adds cannot re-trigger it or any
 #     caller that listens for label events. Keep label events out of the
@@ -75,9 +77,10 @@ name: Issue Labels (Reusable)
 #
 #   - Issues created with GITHUB_TOKEN fire no `issues` event. The sweep
 #     covers them.
-#   - Backfill takes the oldest candidates first. An issue the script cannot
-#     classify stays a candidate, so more than `max-issues` of those hold the
-#     queue; the audit keeps listing them.
+#   - Backfill takes the oldest candidates first. An issue the script derives
+#     no label for is listed apart in the job summary and does not count
+#     toward `max-issues`, so it cannot hold the queue; the audit keeps
+#     listing it.
 #   - `pull_request_target` is not handled.
 #   - Fork PRs and Dependabot runs get a read-only GITHUB_TOKEN, so their
 #     label writes would fail; they are skipped.
@@ -142,7 +145,7 @@ on:
         # A laurigates/claude-plugins commit. renovate.json proposes the head of
         # its main in a weekly "claude-plugins plugins-ref" PR (#109); before
         # merging one, re-read what the steps parse from issue-labels.py's output.
-        default: '6a1fa8907f5ba77df4003c53de8cd7fa3ad78655'
+        default: '353343060baf9feadf2274ec115cdc329d0c4be6'
       dry-run:
         description: 'Print what would change and write nothing'
         required: false
@@ -154,7 +157,7 @@ on:
         type: string
         default: 'audit'
       max-issues:
-        description: 'Most issues one backfill run classifies'
+        description: 'Most issues one backfill run labels; issues it derives nothing for do not count'
         required: false
         type: number
         default: 25
@@ -508,6 +511,9 @@ jobs:
           persist-credentials: false
 
       - name: Audit open issues
+        # Backfill reads its own listing. Any other mode runs this step, which
+        # rejects it.
+        if: inputs.mode != 'backfill'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -551,8 +557,8 @@ jobs:
           # 0. Without a taxonomy file the repository defines no build: or area:
           # labels, so an issue about the product itself has no routing label
           # it could take (#152). Its missing_routing findings stay out of the
-          # summary, the report and the marker; backfill reads the unfiltered
-          # result. Only a 404 means "no file": any other failed read fails the
+          # summary, the report and the marker; backfill still takes those
+          # issues. Only a 404 means "no file": any other failed read fails the
           # step before anything is reported, so a transient error can neither
           # drop findings nor change the marker.
           dropped=0
@@ -710,6 +716,32 @@ jobs:
               || echo "::warning title=Issue labels::assigning #$issue failed"
           fi
 
+      # The audit's blocked findings: add `blocked` where an open blocked_by
+      # link has none, remove it where every blocked_by issue is closed. The
+      # script never adds a label the repository lacks.
+      - name: Apply the blocked findings
+        if: inputs.mode == 'backfill'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          RESULT: ${{ runner.temp }}/apply-audit.txt
+        run: |
+          set -uo pipefail
+          args=(apply-audit --repo "$REPO")
+          [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
+          rc=0
+          python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
+          cat "$RESULT"
+          {
+            echo "## Blocked labels"
+            echo
+            echo '```text'
+            cat "$RESULT"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
       - name: Backfill labels
         if: inputs.mode == 'backfill'
         env:
@@ -719,63 +751,68 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run }}
           MAX_ISSUES: ${{ inputs.max-issues }}
           TAXONOMY_PATH: ${{ inputs.taxonomy-path }}
-          AUDIT: ${{ runner.temp }}/audit.json
+          LISTING: ${{ runner.temp }}/backfill.json
         run: |
           set -euo pipefail
-          case "${MAX_ISSUES:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::max-issues must be a whole number"; exit 1 ;; esac
-          if ! jq -e '.findings | type == "array"' "$AUDIT" >/dev/null 2>&1; then
-            echo "::error title=Issue labels::the audit result is missing or malformed; nothing was classified"
+          case "${MAX_ISSUES:-}" in '' | 0 | *[!0-9]*) echo "::error title=Issue labels::max-issues must be a whole number of at least 1"; exit 1 ;; esac
+          # The script lists open issues that lack a type or routing label,
+          # oldest first, with the labels classify derives for each: at most
+          # max-issues with labels to add, and apart from them the issues it
+          # derives nothing for. It writes nothing.
+          rc=0
+          python3 .issue-labels/git-plugin/scripts/issue-labels.py backfill --repo "$REPO" \
+            --taxonomy-path "$TAXONOMY_PATH" --max-issues "$MAX_ISSUES" --json >"$LISTING" </dev/null || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            cat "$LISTING"
+            echo "::error title=Issue labels::the backfill listing failed; nothing was labelled"
+            exit "$rc"
+          fi
+          # Every row is checked before the first write, so a bad row cannot
+          # leave the run half applied.
+          if ! jq -e '.status == "OK"
+            and (.unlabelled | type == "number") and (.remaining | type == "number")
+            and (.candidates | type == "array") and (.unclassifiable | type == "array")
+            and all(.candidates[], .unclassifiable[]; (.number | type == "number") and .number == (.number | floor) and .number > 0)
+            and all(.candidates[]; (.add | type == "array") and all(.add[]; type == "string"))' "$LISTING" >/dev/null 2>&1; then
+            cat "$LISTING"
+            echo "::error title=Issue labels::the backfill listing is missing or malformed; nothing was labelled"
             exit 1
           fi
-          # Candidates: open issues the audit lists without a type or without a
-          # routing label, oldest first.
-          candidates="$(jq -r '[.findings[] | select(.type == "missing_type" or .type == "missing_routing") | .number]
-            | unique | .[]' "$AUDIT")"
-          total="$(grep -c . <<<"$candidates" || true)"
           url="$SERVER_URL/$REPO"
           rows="$RUNNER_TEMP/backfill-rows.md"
           : >"$rows"
-          seen=0
           labelled=0
           while IFS= read -r n; do
             [ -n "$n" ] || continue
-            [ "$seen" -lt "$MAX_ISSUES" ] || break
-            seen=$((seen + 1))
-            out="$RUNNER_TEMP/classify-$n.json"
-            if ! python3 .issue-labels/git-plugin/scripts/issue-labels.py classify --repo "$REPO" --issue "$n" \
-              --taxonomy-path "$TAXONOMY_PATH" >"$out" </dev/null; then
-              cat "$out"
-              echo "::error title=Issue labels::classify failed for #$n; stopped before labelling it"
-              exit 1
-            fi
-            if ! jq -e '.status == "OK" and (.add | type == "array") and all(.add[]; type == "string")' "$out" >/dev/null 2>&1; then
-              echo "::error title=Issue labels::the classify result for #$n is malformed; stopped before labelling it"
-              exit 1
-            fi
-            names="$(jq -r '.add | map("`" + . + "`") | join(", ")' "$out")"
+            names="$(jq -r --argjson n "$n" '.candidates[] | select(.number == $n) | .add | map("`" + . + "`") | join(", ")' "$LISTING")"
             if [ -z "$names" ]; then
               verdict="nothing derived"
             elif [ "${DRY_RUN:-}" != false ]; then
               verdict="would add"
               labelled=$((labelled + 1))
             else
-              jq -c '{labels: .add}' "$out" | gh api -X POST "repos/$REPO/issues/$n/labels" --input - --silent
+              jq -c --argjson n "$n" 'first(.candidates[] | select(.number == $n)) | {labels: .add}' "$LISTING" \
+                | gh api -X POST "repos/$REPO/issues/$n/labels" --input - --silent
               verdict="added"
               labelled=$((labelled + 1))
             fi
             echo "#$n: $verdict${names:+ $names}"
             printf '| [#%s](%s/issues/%s) | %s | %s |\n' "$n" "$url" "$n" "$verdict" "$names" >>"$rows"
-          done <<<"$candidates"
+          done < <(jq -r '.candidates[].number, .unclassifiable[].number' "$LISTING")
+          unlabelled="$(jq -r '.unlabelled' "$LISTING")"
+          candidates="$(jq -r '.candidates | length' "$LISTING")"
+          unclassifiable="$(jq -r '.unclassifiable | length' "$LISTING")"
+          remaining="$(jq -r '.remaining' "$LISTING")"
           {
             echo "## Label backfill"
             echo
             if [ "${DRY_RUN:-}" != false ]; then echo "Dry run: nothing was written."; echo; fi
-            echo "$total candidate(s) lack a type or routing label; $seen classified (max-issues: $MAX_ISSUES); $labelled with labels to add."
-            if [ "$seen" -gt 0 ]; then
+            echo "$unlabelled open issue(s) lack a type or routing label: $candidates with labels to add, $unclassifiable the script derives nothing for, $remaining not reached (max-issues: $MAX_ISSUES)."
+            if [ -s "$rows" ]; then
               echo
               echo "| Issue | Result | Labels |"
               echo "|---|---|---|"
               cat "$rows"
             fi
           } >>"$GITHUB_STEP_SUMMARY"
-          echo "$total candidate(s), $seen classified, $labelled with labels to add."
+          echo "$unlabelled unlabelled, $labelled with labels to add, $unclassifiable with nothing derived, $remaining not reached."
