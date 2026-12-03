@@ -29,7 +29,10 @@
 # a failed label listing still assigns the new issue, a repository with no
 # taxonomy file (a 404) gets the report it would get without missing_routing
 # findings while backfill still classifies those issues, any other failed
-# taxonomy read fails the report step, and backfill stops at max-issues.
+# taxonomy read fails the report step, apply-audit passes --dry-run unless
+# DRY_RUN is `false`, and backfill writes exactly the `add` lists of the
+# script's `backfill --json` listing, checking every row before the first
+# write.
 # Bodies run under `bash -e`, as Actions runs them.
 #
 # Usage: bash .github/tests/issue-labels/run.sh [workflow]
@@ -533,10 +536,14 @@ for s in gated:
         ctx = context("pull_request", "opened", steps={"gate": {"outputs": {"run": run_value}}})
         check(truthy(evaluate(str(cond), ctx)) == want, f"{where}: with the gate at {run_value!r} it decides {not want}")
 by_name = {s.get("name"): s for s in steps.get("sweep", [])}
-for mode, want in (("audit", "Report audit findings"), ("backfill", "Backfill labels")):
+# Backfill reads `backfill --json`, not the audit; an unknown mode still runs
+# the audit step, which rejects it.
+for mode, want in (("audit", {"Audit open issues", "Report audit findings"}),
+                   ("backfill", {"Apply the blocked findings", "Backfill labels"}),
+                   ("bogus", {"Audit open issues"})):
     ctx = context("workflow_dispatch", inputs__mode=mode)
     ran = {name for name, s in by_name.items() if "if" not in s or truthy(evaluate(str(s["if"]), ctx))}
-    check(ran == {"Fetch the labelling script", "Audit open issues", want}, f"sweep with mode {mode}: steps {sorted(ran)} run")
+    check(ran == {"Fetch the labelling script"} | want, f"sweep with mode {mode}: steps {sorted(ran)} run")
 
 # ---- concurrency
 # A newer run of classify-pr classifies the same PR again, so the older one may
@@ -598,6 +605,7 @@ body unblock 'Clear the blocked label where every blocker is closed' "$work/unbl
 body sweep 'Audit open issues' "$work/audit.sh"
 body sweep 'Report audit findings' "$work/report.sh"
 body sweep 'Backfill labels' "$work/backfill.sh"
+body sweep 'Apply the blocked findings' "$work/apply-audit.sh"
 
 CASE=shared-bodies
 ok; cmp -s "$work/classify.sh" "$work/classify-pr.sh" || fail "Classify differs between classify-issue and classify-pr"
@@ -970,7 +978,6 @@ report() { # <audit content> [VAR=value ...]
   shift
   run "$work/report.sh" AUDIT="$work/audit.json" SERVER_URL=https://example.test RUN_ID=99 NEEDS_STALE_DAYS=30 \
     AUDIT_TITLE='Issue label audit' AUDIT_LABELS='chore, core:quality' ASSIGNEE=o TAXONOMY_PATH="$TAX" "$@"
-  cp "$work/audit.json" "$work/audit-after-report.json"
 }
 # AUDIT without its missing_routing findings, as a with-taxonomy run would see
 # a repository whose issues all carry a routing label.
@@ -1176,8 +1183,6 @@ lacks "$SUMMARY" '[#9]'
 has "$SUMMARY" '[#3](https://example.test/o/r/issues/3) | `missing_type`'
 has "$SUMMARY" "no taxonomy file at \`$TAX\`"
 has "$SUMMARY" '12 open issue(s), 3 finding(s)'
-# The audit result the backfill step reads is left as the script wrote it.
-ok; cmp -s <(printf '%s\n' "$AUDIT") "$work/audit-after-report.json" || fail "the report step changed the audit result file"
 
 # An open audit issue whose latest marker is the no-routing set gets no comment.
 CASE=report-no-taxonomy-existing-unchanged
@@ -1232,73 +1237,138 @@ for mode_code in forbidden:403 unauthorized:401; do
   is "summary" "$SUMMARY" ""
 done
 
+# ---- Sweep: apply-audit
+apply_audit() { run "$work/apply-audit.sh" RESULT="$work/tmp-apply-audit.txt" "$@"; }
+CASE=apply-audit-normal
+stub_reset
+stub_out apply-audit 0 '=== ISSUE LABELS APPLY AUDIT ===
+REPO=o/r
+DRY_RUN=false
+OPEN_ISSUES=12
+ADD=1
+REMOVE=1
+APPLIED=2
+ACTIONS:
+  - NUMBER=4 ACTION=add REASON=open_link_not_blocked
+  - NUMBER=6 ACTION=remove REASON=blocked_resolved
+STATUS=OK
+ISSUE_COUNT=0
+=== END ISSUE LABELS APPLY AUDIT ==='
+apply_audit DRY_RUN=false
+rc_is 0
+is "script arguments" "$PY" "apply-audit --repo o/r"
+has "$SUMMARY" 'NUMBER=6 ACTION=remove REASON=blocked_resolved'
+no_gh_calls
+CASE=apply-audit-dry-run
+apply_audit DRY_RUN=true
+rc_is 0
+is "script arguments" "$PY" "apply-audit --repo o/r --dry-run"
+CASE=apply-audit-dry-run-unset
+apply_audit
+is "script arguments" "$PY" "apply-audit --repo o/r --dry-run"
+CASE=apply-audit-script-error
+stub_out apply-audit 1 '=== ISSUE LABELS APPLY AUDIT ===
+STATUS=ERROR
+REASON=write_failed: gh api failed
+ISSUE_COUNT=1
+=== END ISSUE LABELS APPLY AUDIT ==='
+apply_audit DRY_RUN=false
+rc_is 1
+has "$SUMMARY" 'REASON=write_failed'
+
 # ---- Sweep: backfill
-backfill() { # [VAR=value ...]; the audit result is $BACKFILL_AUDIT, else $AUDIT
-  printf '%s\n' "${BACKFILL_AUDIT:-$AUDIT}" >"$work/audit.json"
-  run "$work/backfill.sh" AUDIT="$work/audit.json" SERVER_URL=https://example.test TAXONOMY_PATH="$TAX" "$@"
+# The script lists the candidates (oldest first, at most max-issues of them
+# with labels to add) and keeps the issues it derives nothing for apart, so
+# they cannot hold the queue (#196). The step only writes what `add` says.
+BACKFILL_OK='{"status": "OK", "repo": "o/r", "open_issues": 12, "unlabelled": 4, "max_issues": 25,
+ "candidates": [{"number": 3, "missing": ["type"], "add": ["bug"]},
+                {"number": 9, "missing": ["routing"], "add": ["core:ci", "area:ota"]}],
+ "unclassifiable": [{"number": 5, "missing": ["type", "routing"]}],
+ "remaining": 1}'
+BACKFILL_EMPTY='{"status": "OK", "repo": "o/r", "open_issues": 12, "unlabelled": 0, "max_issues": 25,
+ "candidates": [], "unclassifiable": [], "remaining": 0}'
+backfill() { # [VAR=value ...]
+  run "$work/backfill.sh" SERVER_URL=https://example.test TAXONOMY_PATH="$TAX" LISTING="$work/tmp-backfill.json" "$@"
 }
 stub_reset
-stub_out classify-3 0 '{"status": "OK", "number": 3, "add": ["bug"], "derived": [], "skipped": []}'
-stub_out classify-5 0 '{"status": "OK", "number": 5, "add": [], "derived": [], "skipped": []}'
-stub_out classify-9 0 '{"status": "OK", "number": 9, "add": ["core:ci"], "derived": [{"label": "needs:hardware", "source": "x"}], "skipped": []}'
+stub_out backfill 0 "$BACKFILL_OK"
 
 CASE=backfill-normal
 backfill DRY_RUN=false MAX_ISSUES=25
 rc_is 0
-is "script calls" "$PY" "classify --repo o/r --issue 3 --taxonomy-path $TAX
-classify --repo o/r --issue 5 --taxonomy-path $TAX
-classify --repo o/r --issue 9 --taxonomy-path $TAX"
+is "script calls" "$PY" "backfill --repo o/r --taxonomy-path $TAX --max-issues 25 --json"
 is "gh calls" "$LOG" 'api -X POST repos/o/r/issues/3/labels --input - --silent
 STDIN {"labels":["bug"]}
 api -X POST repos/o/r/issues/9/labels --input - --silent
-STDIN {"labels":["core:ci"]}'
-has "$SUMMARY" '3 candidate(s) lack a type or routing label; 3 classified (max-issues: 25); 2 with labels to add.'
+STDIN {"labels":["core:ci","area:ota"]}'
+has "$SUMMARY" '4 open issue(s) lack a type or routing label: 2 with labels to add, 1 the script derives nothing for, 1 not reached (max-issues: 25).'
+has "$SUMMARY" '| [#9](https://example.test/o/r/issues/9) | added | `core:ci`, `area:ota` |'
+has "$SUMMARY" '| [#5](https://example.test/o/r/issues/5) | nothing derived |  |'
+lacks "$PY" 'classify'
 
 # Backfill reads the taxonomy through the script only: a repository without the
-# file still has its missing_routing issues (#9 here) classified.
+# file still has its missing_routing issues (#9 here) labelled.
 CASE=backfill-no-taxonomy
 backfill DRY_RUN=false MAX_ISSUES=25 STUB_TAXONOMY=absent
 rc_is 0
-has "$PY" "classify --repo o/r --issue 9 --taxonomy-path $TAX"
 lacks "$LOG" 'contents/'
 has "$LOG" 'api -X POST repos/o/r/issues/9/labels --input - --silent'
 
-CASE=backfill-capped
+CASE=backfill-max-issues
 backfill DRY_RUN=false MAX_ISSUES=2
 rc_is 0
-is "script calls" "$PY" "classify --repo o/r --issue 3 --taxonomy-path $TAX
-classify --repo o/r --issue 5 --taxonomy-path $TAX"
-writes_are 1
-lacks "$LOG" 'issues/9/'
+is "script calls" "$PY" "backfill --repo o/r --taxonomy-path $TAX --max-issues 2 --json"
 
 CASE=backfill-dry-run
 backfill DRY_RUN=true MAX_ISSUES=25
 rc_is 0
 no_gh_calls
-has "$OUT" '#9: would add `core:ci`'
+has "$OUT" '#9: would add `core:ci`, `area:ota`'
+has "$OUT" '#5: nothing derived'
 has "$SUMMARY" 'Dry run: nothing was written.'
 CASE=backfill-dry-run-unset
 backfill MAX_ISSUES=25
 rc_is 0
 no_gh_calls
 
-CASE=backfill-classify-fails
-stub_out classify-5 1 '{"status": "ERROR", "reason": "gh api failed"}'
+CASE=backfill-script-fails
+stub_out backfill 1 '{"status": "ERROR", "reason": "gh api failed"}'
 backfill DRY_RUN=false MAX_ISSUES=25
 rc_is 1
-lacks "$LOG" 'issues/9/'
-lacks "$LOG" 'issues/5/'
+no_gh_calls
+has "$OUT" 'gh api failed'
+has "$OUT" '::error title=Issue labels::'
+
+# A listing that is not the shape read here applies nothing, even to the
+# candidates before the bad one.
+for bad in \
+  '{"status": "OK", "unlabelled": 1, "remaining": 0, "unclassifiable": [], "candidates": [{"number": 3, "add": "bug"}]}' \
+  '{"status": "OK", "unlabelled": 2, "remaining": 0, "unclassifiable": [], "candidates": [{"number": 3, "add": ["bug"]}, {"number": "4; touch pwned", "add": ["bug"]}]}' \
+  '{"status": "OK", "unlabelled": 1, "remaining": 0, "candidates": [{"number": 3, "add": ["bug"]}]}' \
+  '{"status": "WARN", "unlabelled": 0, "remaining": 0, "candidates": [], "unclassifiable": []}' \
+  'not json'; do
+  CASE=backfill-malformed
+  stub_out backfill 0 "$bad"
+  backfill DRY_RUN=false MAX_ISSUES=25
+  rc_is 1
+  no_gh_calls
+  ok; [ ! -e "$work/ws/pwned" ] || fail "an issue number was executed"
+done
 
 CASE=backfill-no-candidates
-BACKFILL_AUDIT="$AUDIT_CLEAN" backfill DRY_RUN=false MAX_ISSUES=25
+stub_out backfill 0 "$BACKFILL_EMPTY"
+backfill DRY_RUN=false MAX_ISSUES=25
 rc_is 0
-is "script not called" "$PY" ""
 no_gh_calls
-has "$SUMMARY" '0 candidate(s) lack a type or routing label; 0 classified (max-issues: 25); 0 with labels to add.'
+has "$SUMMARY" '0 open issue(s) lack a type or routing label: 0 with labels to add, 0 the script derives nothing for, 0 not reached (max-issues: 25).'
 lacks "$SUMMARY" '| Issue |'
 
 CASE=backfill-bad-max
 backfill DRY_RUN=false MAX_ISSUES='2; touch pwned'
+rc_is 1
+is "script not called" "$PY" ""
+CASE=backfill-zero-max
+backfill DRY_RUN=false MAX_ISSUES=0
 rc_is 1
 is "script not called" "$PY" ""
 
