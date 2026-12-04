@@ -195,9 +195,9 @@ jobs:
           sbom: false
 
       # Scanned by digest, not by tag: two runs can race on :next-{version}
-      # (release-please's push and a relock run, which is why the caller carries
-      # a concurrency group), so scanning the tag could report on the other
-      # run's image.
+      # (release-please force-pushes the release branch on every push to main,
+      # which is why the caller carries a concurrency group), so scanning the
+      # tag could report on the other run's image.
       - name: Scan pre-release image (advisory)
         id: scan
         if: inputs.scan-mode != 'off'
