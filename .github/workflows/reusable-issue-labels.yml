@@ -32,8 +32,11 @@ name: Issue Labels (Reusable)
 # laurigates/claude-plugins, fetched at the commit pinned in `plugins-ref`. The
 # vocabulary (type labels, build: / area: / core: routing labels, needs: labels
 # and `blocked`) and who sets and clears each label are described in
-# git-plugin/skills/github-labels/SKILL.md there. This workflow passes no
-# vocabulary flag, so the script's defaults apply. The standard labels come
+# git-plugin/skills/github-labels/SKILL.md there. The script's vocabulary
+# defaults apply, except that a non-empty `type-labels` replaces its type-label
+# list (--type-labels) in every call: a repository that uses feedback-plugin
+# passes the default list plus positive-feedback, so an issue carrying only that
+# label is not reported or backfilled as missing a type. The standard labels come
 # from laurigates/gitops (labels.tf); this workflow creates only the build: and
 # area: labels of the repository's own taxonomy file.
 #
@@ -186,6 +189,11 @@ on:
         required: false
         type: string
         default: ''
+      type-labels:
+        description: "Comma-separated type labels passed to the script as --type-labels, replacing its default list (bug,enhancement,chore,docs,security,refactor); empty uses that default. Repositories that use feedback-plugin pass the default plus positive-feedback"
+        required: false
+        type: string
+        default: ''
       provision:
         description: 'Create, update and rename the taxonomy labels on a push to the default branch. Set false when the labels are managed elsewhere, such as Terraform'
         required: false
@@ -230,10 +238,12 @@ jobs:
           REPO: ${{ github.repository }}
           TAXONOMY_PATH: ${{ inputs.taxonomy-path }}
           DRY_RUN: ${{ inputs.dry-run }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           RESULT: ${{ runner.temp }}/provision.txt
         run: |
           set -uo pipefail
-          args=(provision --repo "$REPO" --taxonomy-path "$TAXONOMY_PATH")
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
+          args=(provision --repo "$REPO" --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
@@ -287,14 +297,16 @@ jobs:
           KIND: issue
           NUMBER: ${{ github.event.issue.number }}
           TAXONOMY_PATH: ${{ inputs.taxonomy-path }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           RESULT: ${{ runner.temp }}/classify.json
         run: |
           set -uo pipefail
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${KIND:-}" in issue | pr) ;; *) echo "::error title=Issue labels::KIND must be issue or pr"; exit 1 ;; esac
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::the event carries no usable issue or PR number"; exit 1 ;; esac
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
-            --taxonomy-path "$TAXONOMY_PATH" >"$RESULT" || rc=$?
+            --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           exit "$rc"
 
@@ -399,14 +411,16 @@ jobs:
           KIND: pr
           NUMBER: ${{ github.event.pull_request.number }}
           TAXONOMY_PATH: ${{ inputs.taxonomy-path }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           RESULT: ${{ runner.temp }}/classify.json
         run: |
           set -uo pipefail
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${KIND:-}" in issue | pr) ;; *) echo "::error title=Issue labels::KIND must be issue or pr"; exit 1 ;; esac
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::the event carries no usable issue or PR number"; exit 1 ;; esac
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
-            --taxonomy-path "$TAXONOMY_PATH" >"$RESULT" || rc=$?
+            --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           exit "$rc"
 
@@ -470,11 +484,13 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number }}
           DRY_RUN: ${{ inputs.dry-run }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           RESULT: ${{ runner.temp }}/unblock.txt
         run: |
           set -uo pipefail
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::the event carries no usable issue number"; exit 1 ;; esac
-          args=(unblock --repo "$REPO" --issue "$NUMBER")
+          args=(unblock --repo "$REPO" --issue "$NUMBER" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
@@ -519,13 +535,15 @@ jobs:
           REPO: ${{ github.repository }}
           MODE: ${{ inputs.mode }}
           NEEDS_STALE_DAYS: ${{ inputs.needs-stale-days }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           AUDIT: ${{ runner.temp }}/audit.json
         run: |
           set -uo pipefail
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${MODE:-}" in audit | backfill) ;; *) echo "::error title=Issue labels::mode must be audit or backfill"; exit 1 ;; esac
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py audit --repo "$REPO" \
-            --needs-stale-days "$NEEDS_STALE_DAYS" --json >"$AUDIT" || rc=$?
+            --needs-stale-days "$NEEDS_STALE_DAYS" "${type_args[@]}" --json >"$AUDIT" || rc=$?
           if [ "$rc" -ne 0 ]; then
             cat "$AUDIT"
             exit "$rc"
@@ -725,10 +743,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DRY_RUN: ${{ inputs.dry-run }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           RESULT: ${{ runner.temp }}/apply-audit.txt
         run: |
           set -uo pipefail
-          args=(apply-audit --repo "$REPO")
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
+          args=(apply-audit --repo "$REPO" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
@@ -751,9 +771,11 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run }}
           MAX_ISSUES: ${{ inputs.max-issues }}
           TAXONOMY_PATH: ${{ inputs.taxonomy-path }}
+          TYPE_LABELS: ${{ inputs.type-labels }}
           LISTING: ${{ runner.temp }}/backfill.json
         run: |
           set -euo pipefail
+          case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${MAX_ISSUES:-}" in '' | 0 | *[!0-9]*) echo "::error title=Issue labels::max-issues must be a whole number of at least 1"; exit 1 ;; esac
           # The script lists open issues that lack a type or routing label,
           # oldest first, with the labels classify derives for each: at most
@@ -761,7 +783,7 @@ jobs:
           # derives nothing for. It writes nothing.
           rc=0
           python3 .issue-labels/git-plugin/scripts/issue-labels.py backfill --repo "$REPO" \
-            --taxonomy-path "$TAXONOMY_PATH" --max-issues "$MAX_ISSUES" --json >"$LISTING" </dev/null || rc=$?
+            --taxonomy-path "$TAXONOMY_PATH" --max-issues "$MAX_ISSUES" "${type_args[@]}" --json >"$LISTING" </dev/null || rc=$?
           if [ "$rc" -ne 0 ]; then
             cat "$LISTING"
             echo "::error title=Issue labels::the backfill listing failed; nothing was labelled"
