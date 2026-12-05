@@ -9,9 +9,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No workflow-level concurrency: the reusable job serialises per PR, and a
+# cancel-in-progress group here left a cancelled job check on the head commit.
 
 permissions:
   checks: write
