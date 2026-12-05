@@ -214,6 +214,7 @@
         ".github/workflows/lint.yml",
         ".github/workflows/claude.yml",
         ".github/workflows/merge-method.yml",
+        ".github/workflows/opencode-review.yml",
         ".github/workflows/issue-labels.yml",
         ".github/workflows/issue-enrich.yml",
         ".github/issue-labels.json",
