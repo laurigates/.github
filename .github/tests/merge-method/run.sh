@@ -8,7 +8,8 @@
 # canned KEY=VALUE result and checks only what this step adds: the check run's
 # title and conclusion, the label swap, the override keeping only the human label, a missing label
 # not failing the run, and a script ERROR failing it after posting a neutral
-# check run.
+# check run. It also pins the job's label-event skip and per-PR concurrency, and
+# that no caller in this repo sets a workflow-level concurrency.
 #
 # Usage: bash .github/tests/merge-method/run.sh
 set -euo pipefail
@@ -155,6 +156,23 @@ run_case empty-result ''
 rc_is 0
 has '"title":"Merge method unknown"'
 lacks 'labels[]='
+
+# Job shape. Callers' workflow-level cancel-in-progress groups cancelled the
+# `opened` run whenever a PR was opened with labels, leaving a cancelled job
+# check on the head commit. The job now skips non-merge:* label events and
+# serialises per PR itself, and no caller here sets a workflow-level group.
+CASE=job-shape
+job_if=$(yq '.jobs.classify.if' "$WF")
+if grep -qF "startsWith(github.event.label.name, 'merge:')" <<<"$job_if"; then ok; else fail "job if does not skip non-merge:* label events: $job_if"; fi
+if grep -qF "github.event.pull_request.head.repo.full_name == github.repository" <<<"$job_if"; then ok; else fail "job if lost the fork guard: $job_if"; fi
+if [ "$(yq '.jobs.classify.concurrency."cancel-in-progress"' "$WF")" = false ]; then ok; else fail "job concurrency must not cancel in progress"; fi
+if yq '.jobs.classify.concurrency.group' "$WF" | grep -qF 'github.event.pull_request.number'; then ok; else fail "job concurrency group is not per PR"; fi
+if [ "$(yq 'has("concurrency")' "$WF")" = false ]; then ok; else fail "reusable workflow sets a workflow-level concurrency"; fi
+callers=$(git grep -l 'reusable-merge-method.yml@' -- '.github/workflows/*.yml' || true)
+[ -n "$callers" ] || fail "no caller of reusable-merge-method.yml found"
+for c in $callers; do
+  if [ "$(yq 'has("concurrency")' "$c")" = false ]; then ok; else fail "$c sets a workflow-level concurrency"; fi
+done
 
 if [ "$failures" -ne 0 ]; then
   printf 'merge-method: %d failure(s) in %d assertion(s)\n' "$failures" "$((checks + failures))"
