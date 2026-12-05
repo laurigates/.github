@@ -29,12 +29,25 @@ name: Merge Method (Reusable)
 # Fork PRs are skipped: their GITHUB_TOKEN is read-only, so neither write
 # would land.
 #
+# A `labeled`/`unlabeled` event for any label other than merge:* skips the job:
+# such a label cannot change the decision. PRs are often opened with labels
+# (gh pr create -l, Renovate), so one PR fires `opened` plus a `labeled` per
+# label within a second.
+#
+# Callers must not set a workflow-level `concurrency:`. With
+# `cancel-in-progress: true` those label events cancelled the `opened` run,
+# and the cancelled `merge-method / Classify merge method` job stayed on the
+# head commit as a failed check. The job's own concurrency group below
+# serialises runs per PR instead: it never cancels a run in progress, so the
+# label writes cannot race, and a skipped job never joins the group.
+#
 # Example caller (.github/workflows/merge-method.yml):
 #
 #   name: Merge method
 #   on:
 #     pull_request:
 #       types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+#   # No workflow-level concurrency: see above.
 #   permissions:
 #     checks: write
 #     pull-requests: write
@@ -64,7 +77,13 @@ permissions:
 jobs:
   classify:
     name: Classify merge method
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       startsWith(github.event.label.name, 'merge:'))
+    concurrency:
+      group: merge-method-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     # ubuntu-slim: one stdlib python3 script plus `gh` API calls.
     runs-on: ubuntu-slim
     timeout-minutes: 5
