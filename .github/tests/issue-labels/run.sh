@@ -32,7 +32,8 @@
 # taxonomy read fails the report step, apply-audit passes --dry-run unless
 # DRY_RUN is `false`, and backfill writes exactly the `add` lists of the
 # script's `backfill --json` listing, checking every row before the first
-# write.
+# write. Every script call passes --type-labels when the `type-labels` input
+# is non-empty, leaves it out when empty, and refuses a value naming no label.
 # Bodies run under `bash -e`, as Actions runs them.
 #
 # Usage: bash .github/tests/issue-labels/run.sh [workflow]
@@ -1371,6 +1372,62 @@ CASE=backfill-zero-max
 backfill DRY_RUN=false MAX_ISSUES=0
 rc_is 1
 is "script not called" "$PY" ""
+
+# ---- type-labels
+# A non-empty `type-labels` input reaches every script call as --type-labels,
+# so a repository that counts positive-feedback as a type (feedback-plugin)
+# sees the same type list in classify, audit and backfill. Empty means the
+# script's default list, so the flag is left out; a value naming no label
+# would give the script an empty list, which reports every issue as untyped.
+CASE=type-labels-input
+is "type-labels default" "$(yq -r '.on.workflow_call.inputs["type-labels"].default' "$WF")" ""
+is "type-labels type" "$(yq -r '.on.workflow_call.inputs["type-labels"].type' "$WF")" "string"
+
+CASE=type-labels-every-call
+# Every step that runs the script binds the input and passes the array.
+calls="$(yq -r '.jobs[] | .steps[] | select(.run != null and (.run | contains("issue-labels.py"))) | .name' "$WF")"
+ok; [ "$(grep -c . <<<"$calls")" -ge 7 ] || fail "found $(grep -c . <<<"$calls") step(s) running the script, want at least 7"
+while IFS= read -r step; do
+  bound="$(STEP="$step" yq -r '[.jobs[] | .steps[] | select(.name == strenv(STEP) and .run != null and (.run | contains("issue-labels.py")))] | map(.env.TYPE_LABELS) | unique | join(",")' "$WF")"
+  is "$step: TYPE_LABELS env" "$bound" '${{ inputs.type-labels }}'
+  passes="$(STEP="$step" yq -r '[.jobs[] | .steps[] | select(.name == strenv(STEP) and .run != null and (.run | contains("issue-labels.py")))] | map(.run | contains("\"${type_args[@]}\"")) | all' "$WF")"
+  is "$step: passes type_args" "$passes" true
+done <<<"$calls"
+
+FEEDBACK_TYPES='bug,enhancement,chore,docs,security,refactor,positive-feedback'
+stub_reset
+stub_out classify 0 "$RESULT_OK"
+stub_out provision 0 "$PROVISION_OK"
+stub_out unblock 0 'STATUS=OK'
+stub_out audit 0 "$AUDIT"
+stub_out apply-audit 0 'STATUS=OK'
+stub_out backfill 0 "$BACKFILL_EMPTY"
+# type_case <name> <body> [VAR=value ...]: the body's script call carries the
+# list when it is set, leaves the flag out when it is empty, and refuses a
+# value that names no label without calling the script.
+type_case() {
+  local name="$1" script="$2"
+  shift 2
+  CASE="type-labels-$name"
+  run "$script" "$@" TYPE_LABELS="$FEEDBACK_TYPES"
+  rc_is 0
+  has "$PY" "--type-labels $FEEDBACK_TYPES"
+  CASE="type-labels-$name-empty"
+  run "$script" "$@" TYPE_LABELS=
+  rc_is 0
+  lacks "$PY" '--type-labels'
+  CASE="type-labels-$name-blank"
+  run "$script" "$@" TYPE_LABELS=' , '
+  rc_is 1
+  is "script not called" "$PY" ""
+  has "$OUT" 'type-labels names no label'
+}
+type_case classify "$work/classify.sh" KIND=issue NUMBER=7 TAXONOMY_PATH="$TAX" RESULT="$work/result.json"
+type_case provision "$work/provision.sh" TAXONOMY_PATH="$TAX" RESULT="$work/tmp-provision.txt" DRY_RUN=true
+type_case unblock "$work/unblock.sh" NUMBER=12 RESULT="$work/tmp-unblock.txt" DRY_RUN=true
+type_case audit "$work/audit.sh" MODE=audit NEEDS_STALE_DAYS=30 AUDIT="$work/audit.json"
+type_case apply-audit "$work/apply-audit.sh" RESULT="$work/tmp-apply-audit.txt" DRY_RUN=true
+type_case backfill "$work/backfill.sh" DRY_RUN=true MAX_ISSUES=25 SERVER_URL=https://example.test TAXONOMY_PATH="$TAX" LISTING="$work/tmp-backfill.json"
 
 # ---- Across every case: the stand-in ran, and nothing was ever edited.
 CASE=all-cases

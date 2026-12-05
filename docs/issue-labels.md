@@ -77,6 +77,12 @@ workflow get labels applied and checked from their taxonomy file:
   say, then labels open issues that lack a type or routing label. Issues no
   label can be derived for are listed apart and do not use up the run's limit.
 
+- **Type labels**: the type labels are `bug`, `enhancement`, `chore`, `docs`,
+  `security` and `refactor` unless the caller passes its own list in
+  `type-labels`. A repository that uses feedback-plugin passes that list plus
+  `positive-feedback`, so an issue labelled only `positive-feedback` is not
+  reported or backfilled as missing a type.
+
 The workflow's file header lists which event runs which job.
 
 ## Enriching a terse issue
