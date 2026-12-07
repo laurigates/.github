@@ -294,7 +294,14 @@ jobs:
                 const resolved = VALID_TYPES.includes(first) ? first : allAliases[first];
                 if (resolved) {
                   const rest = words.slice(1).join(' ');
-                  const subject = rest.charAt(0).toLowerCase() + rest.slice(1);
+                  // Lowercase only an ordinary capitalised word ("Feature" ->
+                  // "feature"); an acronym or identifier ("API", "GKE",
+                  // "ADR-0024") keeps its case. Hyphenated, possessive and
+                  // non-ASCII words ("Read-only", "User's", "Ääni") count as ordinary.
+                  const firstWord = rest.split(' ')[0];
+                  const subject = /^\p{Lu}\p{Ll}*(?:['’-]\p{Ll}+)*[.,:;!?)]*$/u.test(firstWord)
+                    ? rest.charAt(0).toLowerCase() + rest.slice(1)
+                    : rest;
                   let fixed = `${resolved}: ${subject}`;
                   fixed = withDecorations(fixed);
                   return {
