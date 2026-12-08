@@ -75,6 +75,16 @@ without having called anything.
 | `reusable-a11y-aria.yml` | ARIA pattern correctness |
 | `reusable-a11y-wcag.yml` | WCAG 2.1 compliance check |
 
+### Superseded and draft runs (code smell, ARIA, WCAG)
+
+`reusable-quality-code-smell.yml`, `reusable-a11y-aria.yml` and `reusable-a11y-wcag.yml` skip draft pull requests, and a new push to a pull request cancels that workflow's analysis still running for the previous push. The job bills for the whole time it waits on the model, so both cut paid minutes. To get a run when a draft is marked ready, list `ready_for_review` in the caller's `types:`:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+```
+
 ### Composite actions
 
 | Action | Description |
