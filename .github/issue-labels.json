@@ -82,6 +82,7 @@
         ".github/actions/closing-keyword-check/**",
         ".github/tests/closing-keyword-check/**",
         ".github/tests/merge-method/**",
+        ".github/tests/title-fixer-case/**",
         ".github/tests/fix-release-conflicts-token-scopes/**",
         ".github/tests/release-please-untagged/**",
         ".github/tests/auto-merge-retry/**",
