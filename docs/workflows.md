@@ -17,7 +17,7 @@ its inputs and secrets under `on.workflow_call`.
 | `reusable-npm-publish.yml` | Publish an npm package with OIDC trusted publishing (no `NPM_TOKEN`); the caller grants `id-token: write` |
 | `reusable-sync-ai-rules.yml` | Sync the AI coding rules in this repo's `.rulesync/` into the caller as a PR, via rulesync |
 | `reusable-changelog-review.yml` | Weekly Claude Code changelog triage: gate on new upstream versions, open a tracking issue + version-ratchet PR (caller supplies the analyzer script) |
-| `reusable-renovate.yml` | Renovate runner on a GitHub App token; the optional `ANTHROPIC_API_KEY` secret adds an `api.anthropic.com` host rule for the custom datasource in this repo's `renovate.json` that tracks pinned Claude model IDs |
+| `reusable-renovate.yml` | Renovate runner on a GitHub App token; the optional `ANTHROPIC_API_KEY` secret adds an `api.anthropic.com` host rule for a caller whose custom datasource reads the Anthropic API (this repo's model tracking reads models.dev and needs none) |
 
 ### Build & Test
 
@@ -74,6 +74,16 @@ without having called anything.
 |----------|-------------|
 | `reusable-a11y-aria.yml` | ARIA pattern correctness |
 | `reusable-a11y-wcag.yml` | WCAG 2.1 compliance check |
+
+### Superseded and draft runs (code smell, ARIA, WCAG)
+
+`reusable-quality-code-smell.yml`, `reusable-a11y-aria.yml` and `reusable-a11y-wcag.yml` skip draft pull requests, and a new push to a pull request cancels that workflow's analysis still running for the previous push. The job bills for the whole time it waits on the model, so both cut paid minutes. To get a run when a draft is marked ready, list `ready_for_review` in the caller's `types:`:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+```
 
 ### Composite actions
 

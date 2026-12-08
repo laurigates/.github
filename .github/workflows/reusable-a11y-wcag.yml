@@ -80,6 +80,16 @@ on:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
 
+# A new push to the same pull request cancels the superseded analysis, which
+# otherwise bills for the whole time the job waits on the model. The group
+# carries this workflow's own name because a called workflow's github.workflow
+# is the caller's, and one caller may call several of these. A non-PR run
+# (workflow_dispatch, schedule) in progress is never cancelled, but a queued
+# one is dropped when a newer run joins the group.
+concurrency:
+  group: reusable-a11y-wcag-${{ github.repository }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   pull-requests: write
@@ -87,6 +97,9 @@ permissions:
 
 jobs:
   analyze:
+    # Draft pull requests are not analysed. The caller needs `ready_for_review`
+    # in its pull_request `types:` to get a run when the draft is marked ready.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
@@ -292,7 +305,7 @@ jobs:
         # Failure here is classified by the 'Classify analysis outcome' step
         # below rather than failing the job outright.
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: ${{ inputs.allowed-bots }}
