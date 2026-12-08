@@ -5,19 +5,19 @@
   "description": [
     "Repository config for laurigates/.github. The owner-wide Renovate runner supplies everything else; this file adds tracking of two kinds of workflow_call input default: the Claude model IDs (#135) and the plugins-ref commits of laurigates/claude-plugins (#109).",
     "It also tracks the release binaries four reusable workflows download at a pinned <TOOL>_VERSION (#166): gitleaks, osv-scanner, opencode and ruff, each through the github-releases datasource. The <TOOL>_SHA256 beside each version is not tracked, so the checksum is replaced by hand on each bump PR before it merges. The gitleaks and osv-scanner PRs fail their checksum check until then and the ruff PR fails ruff-advisory's fixture check, but the opencode PR is green, because no test here downloads the real opencode release (CLAUDE.md, tool-pins entry).",
-    "The Claude model lookup needs the runner to pass ANTHROPIC_API_KEY to reusable-renovate.yml, which then authenticates api.anthropic.com; the key must be scoped to one workspace (see the secret's description there). Without it the lookup fails and the pins are not updated; nothing else changes.",
+    "The Claude model lookup reads models.dev's public catalogue, so it needs no credentials (gitops#400 dropped the Anthropic key it used to need).",
     "extends and ignoreDeps (#154): the preset makes Renovate write and bump GitHub Action pins as a commit SHA with a version comment, and laurigates/.github is ignored because the preset would otherwise pin this repository's own @main references to main's head."
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Claude model IDs pinned as workflow_call input defaults, e.g. default: 'claude-opus-5-5'. Dated snapshot IDs and prose mentions are not matched.",
+      "description": "Claude model IDs pinned as workflow_call input defaults, e.g. default: 'claude-opus-5-5' or 'claude-opus-5' (a .0 release has no minor). Dated snapshot IDs and prose mentions are not matched.",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": [
-        "default:\\s*[\"']?(?<currentValue>(?<depName>claude-(?:opus|sonnet|haiku|fable))-\\d+-\\d+)[\"'\\s]"
+        "default:\\s*[\"']?(?<currentValue>(?<depName>claude-(?:opus|sonnet|haiku|fable))-\\d+(?:-\\d{1,2})?)[\"'\\s]"
       ],
       "datasourceTemplate": "custom.claude-models",
-      "versioningTemplate": "regex:^{{{depName}}}-(?<major>\\d+)-(?<minor>\\d+)$"
+      "versioningTemplate": "regex:^{{{depName}}}-(?<major>\\d+)(?:-(?<minor>\\d{1,2}))?$"
     },
     {
       "customType": "regex",
@@ -78,11 +78,11 @@
   ],
   "customDatasources": {
     "claude-models": {
-      "description": "GET https://api.anthropic.com/v1/models (active and deprecated models). The per-line regex versioning above drops other model lines and dated snapshot IDs.",
-      "defaultRegistryUrlTemplate": "https://api.anthropic.com/v1/models?limit=1000",
+      "description": "Claude models listed by models.dev (https://models.dev/api.json, anthropic.models), a public catalogue that needs no API key. Its release_date becomes the release timestamp and status deprecated marks a deprecated model. The per-line regex versioning above drops other model lines and dated snapshot IDs.",
+      "defaultRegistryUrlTemplate": "https://models.dev/api.json",
       "format": "json",
       "transformTemplates": [
-        "{\"releases\": [data.{\"version\": id, \"releaseTimestamp\": created_at, \"isDeprecated\": lifecycle = \"deprecated\"}]}"
+        "{\"releases\": [anthropic.models.*.{\"version\": id, \"releaseTimestamp\": release_date, \"isDeprecated\": status = \"deprecated\"}]}"
       ]
     }
   },

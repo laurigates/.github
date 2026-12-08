@@ -3,23 +3,23 @@
 # workflow_call input default in .github/workflows, and nothing else (#135).
 #
 # The pins come from yq (every `.on.workflow_call.inputs[].default` that names
-# a claude-<line>-N-N model), not from the regex under test, so a pattern that
+# a claude-<line>-N or claude-<line>-N-N model), not from the regex under test, so a pattern that
 # misses a pin, or one that also rewrites prose, fails here:
 #   - renovate.json parses; its one model customManager points at a
-#     customDatasource declared beside it, served from api.anthropic.com (the
-#     host reusable-renovate.yml authenticates when ANTHROPIC_API_KEY is set);
+#     customDatasource declared beside it, served from models.dev's public
+#     catalogue, which needs no credentials (gitops#400);
 #   - managerFilePatterns cover every workflow that holds a pin;
 #   - matchStrings, run with Python's re over each workflow, find exactly the
 #     yq pins, with depName = the model line and currentValue = the full ID,
 #     and use no lookaround (Renovate compiles them with RE2);
 #   - versioningTemplate, rendered per line, accepts that line's IDs, orders
-#     them by major then minor, and rejects other lines and dated snapshot IDs.
+#     them by major then minor (a missing minor, as in claude-opus-6, is 0),
+#     and rejects other lines and dated snapshot IDs.
 #     Renovate's regex versioning runs RegExp.exec, an unanchored search, so
 #     the checks use re.search: the template's own ^ and $ do the anchoring.
 #
 # The JSONata transform and the live lookup are not run here: that needs the
-# Renovate CLI. The PR records a local `--platform=local` run against an API
-# response fixture.
+# Renovate CLI. The PR records a local `--platform=local --dry-run=lookup` run.
 #
 # Requires python3 (stdlib only) and yq (mikefarah v4).
 set -euo pipefail
@@ -31,7 +31,7 @@ python3 - <<'PY'
 import glob, json, re, subprocess, sys
 
 NAME = "renovate-model-pins"
-MODEL = re.compile(r"^claude-(opus|sonnet|haiku|fable)-\d+-\d+$")
+MODEL = re.compile(r"^claude-(opus|sonnet|haiku|fable)-\d+(?:-\d{1,2})?$")
 failures, assertions = [], 0
 
 
@@ -95,9 +95,10 @@ ds = cfg.get("customDatasources", {}).get(ds_name)
 check(isinstance(ds, dict), f"customDatasources has no '{ds_name}' entry")
 if isinstance(ds, dict):
     url = str(ds.get("defaultRegistryUrlTemplate", ""))
-    check(url.startswith("https://api.anthropic.com/v1/models"),
-          f"'{ds_name}' must read GET https://api.anthropic.com/v1/models, got '{url}'")
-    check("limit=1000" in url, f"'{ds_name}' must request limit=1000 (the API default page is 20 models): '{url}'")
+    check(url == "https://models.dev/api.json",
+          f"'{ds_name}' must read https://models.dev/api.json (keyless), got '{url}'")
+    check("anthropic.models" in "".join(ds.get("transformTemplates") or []),
+          f"'{ds_name}' transform must read anthropic.models")
     check(ds.get("format") == "json", f"'{ds_name}' format must be json")
     check(isinstance(ds.get("transformTemplates"), list) and len(ds["transformTemplates"]) == 1,
           f"'{ds_name}' must have exactly one transformTemplate")
@@ -142,7 +143,7 @@ def version_rx(line):
 
 def key(rx, v):
     m = rx.search(v)
-    return (int(m.group("major")), int(m.group("minor"))) if m else None
+    return (int(m.group("major")), int(m.group("minor") or 0)) if m else None
 
 
 if tmpl.startswith("regex:"):
@@ -150,14 +151,14 @@ if tmpl.startswith("regex:"):
         rx = version_rx(line)
         check(all(rx.search(v) for ids in pins.values() for v in ids if v.startswith(f"claude-{line}-")),
               f"{line}: the versioning regex rejects a pinned ID")
-        a, b, c = (key(rx, f"claude-{line}-{x}") for x in ("5-5", "5-10", "6-0"))
-        check(None not in (a, b, c) and a < b < c, f"{line}: versioning does not order 5-5 < 5-10 < 6-0")
+        a, b, c, d = (key(rx, f"claude-{line}-{x}") for x in ("5", "5-5", "5-10", "6"))
+        check(None not in (a, b, c, d) and a < b < c < d, f"{line}: versioning does not order 5 < 5-5 < 5-10 < 6")
         other = "sonnet" if line != "sonnet" else "opus"
         check(rx.search(f"claude-{other}-9-9") is None, f"{line}: versioning accepts claude-{other}-9-9")
         check(rx.search(f"us.anthropic.claude-{line}-9-9") is None,
               f"{line}: versioning accepts the prefixed ID us.anthropic.claude-{line}-9-9")
-        check(rx.search(f"claude-{line}-4-5-20251001") is None,
-              f"{line}: versioning accepts the dated snapshot claude-{line}-4-5-20251001")
+        for dated in (f"claude-{line}-4-5-20251001", f"claude-{line}-4-20250514"):
+            check(rx.search(dated) is None, f"{line}: versioning accepts the dated snapshot {dated}")
 
 finish()
 PY
