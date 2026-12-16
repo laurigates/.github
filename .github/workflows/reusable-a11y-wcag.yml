@@ -99,7 +99,16 @@ jobs:
   analyze:
     # Draft pull requests are not analysed. The caller needs `ready_for_review`
     # in its pull_request `types:` to get a run when the draft is marked ready.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    # Bot gate (laurigates/.github#220): a bot actor or PR author that
+    # allowed-bots does not list is skipped here, before a runner starts,
+    # instead of billing a minute to reach the 'Check actor is allowed' step.
+    # It applies only while allowed-bots is the default, whose entries it can
+    # match exactly; an expression cannot drop the [bot] suffix the step
+    # strips, so any other list is left to the step. The literal must equal
+    # the input's default (the claude-job-gates test fails otherwise).
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft != true) &&
+      (inputs.allowed-bots != 'claude[bot],claude,github-actions[bot]' || ((!endsWith(github.actor, '[bot]') || contains(format(',{0},', inputs.allowed-bots), format(',{0},', github.actor))) && (!endsWith(github.event.pull_request.user.login, '[bot]') || contains(format(',{0},', inputs.allowed-bots), format(',{0},', github.event.pull_request.user.login)))))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:

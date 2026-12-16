@@ -43,7 +43,7 @@ without having called anything.
 | Workflow | Description |
 |----------|-------------|
 | `reusable-claude.yml` | Claude Code @-mention support in issues and PRs |
-| `reusable-claude-review.yml` | Claude Code review of each PR; skips release-please PRs and bot actors by default |
+| `reusable-claude-review.yml` | Claude Code review of each PR on `ubuntu-slim` by default (`runner` input); skips release-please PRs, `github-actions[bot]` runs, and PRs by `skip_authors` (default: the claude-config-sync and laurigates-renovate Apps) before a runner starts |
 | `reusable-opencode.yml` | `/opencode` (or `/oc`) mentions in issue and PR review comments |
 | `reusable-opencode-review.yml` | Review of each PR with an OpenCode model; needs `OPENCODE_API_KEY` |
 
@@ -84,6 +84,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 ```
+
+### Bot gate before the runner (analysis workflows)
+
+The seven Claude analysis workflows (security, quality, accessibility) skip a run in the job `if:`, so no runner starts and no minute is billed, when the actor or the PR author is a bot (`[bot]` login) that `allowed-bots` does not list. This applies while `allowed-bots` is its default; with any other value the `Check actor is allowed` step makes the same decision after the runner starts, as before. A skipped job reports as skipped, which satisfies a required status check.
 
 ### Composite actions
 

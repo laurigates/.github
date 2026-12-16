@@ -11,7 +11,9 @@
 #   - cancel-in-progress only for pull_request events, so a dispatch or
 #     schedule run in progress is never cancelled (a queued one can still be
 #     replaced by a newer run in the same group);
-#   - a job-level `if:` on `analyze` that skips draft pull requests.
+#   - a job-level `if:` on `analyze` that skips draft pull requests: the
+#     draft clause, parenthesised, as its first `&&` operand (the bot gate
+#     after it is checked by claude-job-gates).
 #
 # Workflow-level concurrency group names must also be unique across every
 # reusable-*.yml. Job-level groups are not compared.
@@ -52,7 +54,10 @@ for name in reusable-quality-code-smell reusable-a11y-aria reusable-a11y-wcag; d
 
   job_if="$(yq '.jobs.analyze.if // ""' "$f")"
   n=$((n + 1))
-  [ "$job_if" = "$want_if" ] || fail "$name" "jobs.analyze.if is '$job_if', expected '$want_if'"
+  case "$job_if" in
+    "($want_if) && "*) ;;
+    *) fail "$name" "jobs.analyze.if is '$job_if', expected it to start with '($want_if) && '" ;;
+  esac
 done
 
 # Workflow-level group names across every reusable workflow must not collide.
