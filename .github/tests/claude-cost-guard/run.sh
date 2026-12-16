@@ -178,7 +178,12 @@ for spec in reusable-claude-review.yml:review reusable-claude.yml:claude; do
   # ---- defaults
   SKIP_AUTHORS="$(yq '.on.workflow_call.inputs.skip_authors.default // ""' "$WF")"
   SKIP_PATHS="$(yq '.on.workflow_call.inputs.skip_paths.default // ""' "$WF")"
-  eq "$SKIP_AUTHORS" "$BOT" "skip_authors default"
+  if [ "$JOB" = review ]; then
+    # The review also skips laurigates-renovate (laurigates/.github#220).
+    eq "$SKIP_AUTHORS" "$BOT,laurigates-renovate[bot]" "skip_authors default"
+  else
+    eq "$SKIP_AUTHORS" "$BOT" "skip_authors default"
+  fi
   ok; grep -qxF '.claude/**' <<<"$SKIP_PATHS" || fail "skip_paths default lacks '.claude/**': '$SKIP_PATHS'"
   ok; grep -qxF '.mcp.json' <<<"$SKIP_PATHS" || fail "skip_paths default lacks '.mcp.json': '$SKIP_PATHS'"
 
