@@ -39,6 +39,29 @@ on:
         required: false
         type: string
         default: 'linux/amd64'
+      runner:
+        description: >-
+          Runner label for the job. It needs a Docker daemon, so not
+          ubuntu-slim. An arm64 runner (ubuntu-24.04-arm) builds and
+          smoke-tests linux/arm64 natively instead of under QEMU
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+      smoke-test-command:
+        description: >-
+          Shell command (bash -euo pipefail) run against one platform of the
+          image, loaded into the runner's Docker daemon, before anything is
+          pushed. The image reference is in $SMOKE_IMAGE and the platform in
+          $SMOKE_PLATFORM; a non-zero exit fails the job. '' (default) skips
+          the smoke test
+        required: false
+        type: string
+        default: ''
+      smoke-test-platform:
+        description: 'Platform the smoke test builds and runs (QEMU emulates it when it differs from the runner)'
+        required: false
+        type: string
+        default: 'linux/arm64'
       cache-scope:
         description: 'GHA cache scope (use different scopes for multiple images in one repo)'
         required: false
@@ -103,7 +126,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     outputs:
       pre-release-tag: ${{ steps.tag.outputs.pre-release-tag }}
       version: ${{ steps.version.outputs.version }}
@@ -168,6 +191,46 @@ jobs:
           fi
           echo "hash=${TREE}" >> $GITHUB_OUTPUT
           echo "Build context tree hash: ${TREE}"
+
+      # Optional smoke test (smoke-test-command, laurigates/.github#220). One
+      # platform of the image is built into the local daemon (load: true,
+      # nothing pushed) and the caller's command runs against it before the
+      # push below, so an image that does not start is never published. The
+      # push build then reuses this build's layers from the same builder.
+      - name: Set up QEMU for the smoke test
+        if: inputs.smoke-test-command != ''
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Build the smoke-test image
+        if: inputs.smoke-test-command != ''
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.smoke-test-platform }}
+          load: true
+          push: false
+          tags: smoke-test:local
+          build-args: |
+            COMMIT_SHA=${{ github.sha }}
+            GIT_BRANCH=${{ github.ref_name }}
+            ${{ inputs.build-args }}
+            ${{ secrets.secret-build-args }}
+          cache-from: type=gha,scope=${{ inputs.cache-scope }}
+          provenance: false
+          sbom: false
+
+      # The command reaches bash through env:, never as ${{ }} in the body.
+      - name: Smoke-test the image
+        if: inputs.smoke-test-command != ''
+        env:
+          SMOKE_TEST_COMMAND: ${{ inputs.smoke-test-command }}
+          SMOKE_IMAGE: smoke-test:local
+          SMOKE_PLATFORM: ${{ inputs.smoke-test-platform }}
+        run: |
+          set -euo pipefail
+          echo "Smoke-testing ${SMOKE_IMAGE} (${SMOKE_PLATFORM})"
+          bash -euo pipefail -c "$SMOKE_TEST_COMMAND"
 
       - name: Build and push pre-release image
         id: build-push

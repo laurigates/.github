@@ -56,6 +56,20 @@ CASE=wiring
 ok; [ "$(yq '.jobs | has("gitleaks")' "$WORKFLOW")" = true ] || { fail "no 'gitleaks' job"; echo "FAIL: $NAME"; exit 1; }
 ok; [ "$(yq '.jobs.gitleaks | has("if")' "$WORKFLOW")" = false ] \
   || fail "the gitleaks job carries an if:; it must run for every actor and event"
+# The gitleaks job must not hang off the Claude scan: a caller that sets
+# claude-scan: false skips `scan`, and a needs: on it would skip gitleaks too.
+ok; [ "$(yq '.jobs.gitleaks | has("needs")' "$WORKFLOW")" = false ] \
+  || fail "the gitleaks job has needs:; it must run when the Claude scan is switched off"
+ok; [ "$(yq '.on.workflow_call.inputs.claude-scan.type' "$WORKFLOW")" = boolean ] \
+  || fail "no boolean claude-scan input; callers cannot keep gitleaks and drop the Claude scan"
+ok; [ "$(yq '.on.workflow_call.inputs.claude-scan.default' "$WORKFLOW")" = true ] \
+  || fail "claude-scan must default to true, so existing callers keep the Claude scan"
+ok; grep -Fq 'inputs.claude-scan' <<<"$(yq '.jobs.scan.if // ""' "$WORKFLOW")" \
+  || fail "the scan job's if: does not read inputs.claude-scan"
+# GitHub checks required secrets at the call, before any job's if:, so a
+# required token would refuse a gitleaks-only caller that has none.
+ok; [ "$(yq '.on.workflow_call.secrets.CLAUDE_CODE_OAUTH_TOKEN.required' "$WORKFLOW")" = false ] \
+  || fail "CLAUDE_CODE_OAUTH_TOKEN is required; a claude-scan: false caller without it fails before gitleaks runs"
 ok; [ "$(yq '.jobs.gitleaks.permissions.contents' "$WORKFLOW")" = read ] || fail "gitleaks job permissions must be contents: read"
 ok; [ "$(yq '.jobs.gitleaks.steps[0].with.fetch-depth' "$WORKFLOW")" = 0 ] || fail "checkout needs fetch-depth: 0 to scan the PR's commits"
 ok; [ "$(yq '.jobs.gitleaks.steps[0].with.persist-credentials' "$WORKFLOW")" = false ] || fail "checkout must set persist-credentials: false"

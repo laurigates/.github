@@ -4,6 +4,10 @@ name: Claude Code Review (Reusable)
 # potential bugs, security issues, test coverage, and documentation needs.
 # Skips release-please PRs and bot actors by default, and skips green PRs
 # authored by skip_authors or touching only skip_paths (Claude config).
+# The job runs on ubuntu-slim by default (`runner` input): the review is API
+# work plus read-only tools. A caller whose additional_allowed_tools lists
+# mcp__github__* tools needs a Docker daemon (the action then starts the
+# github-mcp-server container) and must set runner: ubuntu-latest.
 #
 # Calling workflow should trigger on:
 #   pull_request:
@@ -24,6 +28,13 @@ name: Claude Code Review (Reusable)
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner label for the review job. ubuntu-slim has no Docker daemon,
+          so a caller that adds mcp__github__* tools sets ubuntu-latest
+        required: false
+        type: string
+        default: 'ubuntu-slim'
       skip_release_please:
         description: 'Skip review on release-please PRs'
         required: false
@@ -94,10 +105,15 @@ on:
           included. Checked against the PR author, not the actor, so a human
           reopening or pushing to such a PR does not start a run. The default
           is the claude-config-sync App, whose PRs touch only Claude config
-          (laurigates/gitops#341). '' disables the check
+          (laurigates/gitops#341), and the laurigates-renovate App, which
+          claude-code-action refuses as a non-human actor (a red check, no
+          review). '' disables the check. A comma-separated list without
+          spaces is also matched in the job's if:, so a listed author starts
+          no runner; other forms are honoured by the gate step after the
+          runner starts
         required: false
         type: string
-        default: 'laurigates-claude-config-sync[bot]'
+        default: 'laurigates-claude-config-sync[bot],laurigates-renovate[bot]'
       skip_paths:
         description: >-
           Bash patterns, comma- or newline-separated, for files that never
@@ -131,10 +147,16 @@ permissions:
 
 jobs:
   review:
+    # The skip_authors clause repeats the gate step's author check as an
+    # expression, so a listed author's PR starts no runner (laurigates/.github#220).
+    # contains() ignores case, as the step does; the commas make it match
+    # whole entries only. The step stays for the list forms this cannot match
+    # (spaces, newlines, comments). The claude-job-gates test checks the two agree.
     if: >-
       (!inputs.skip_release_please || !startsWith(github.head_ref, 'release-please--')) &&
-      (!inputs.skip_bots || github.actor != 'github-actions[bot]')
-    runs-on: ubuntu-latest
+      (!inputs.skip_bots || github.actor != 'github-actions[bot]') &&
+      (github.event.pull_request.user.login == '' || !contains(format(',{0},', inputs.skip_authors), format(',{0},', github.event.pull_request.user.login)))
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       # Skips green, before checkout and before Claude, a PR whose author is

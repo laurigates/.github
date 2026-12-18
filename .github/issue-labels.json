@@ -112,7 +112,8 @@
         ".github/actions/scan-image/**",
         ".github/tests/container-release-tags/**",
         ".github/tests/container-promote-wait/**",
-        ".github/tests/container-release-verify/**"
+        ".github/tests/container-release-verify/**",
+        ".github/tests/container-smoke-hook/**"
       ],
       "scopes": [
         "scan-image",
