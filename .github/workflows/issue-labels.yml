@@ -4,25 +4,21 @@ name: Issue labels
 # see reusable-issue-labels.yml for what each event runs and what the workflow
 # guarantees. The taxonomy is read from the default branch.
 #
-# Issues only. `pr-labels: false` and no `pull_request` trigger: whether pull
-# requests are labelled is decided after the mcu-tinkering-lab pilot
-# (laurigates/mcu-tinkering-lab#1066). With the job switched off, a
-# pull_request trigger would only start runs that skip every job. Turning PR
-# labelling on means adding the trigger and removing the input together.
+# Pull requests too: `classify-pr` adds the type label from the title and the
+# routing labels from the changed files, and `mechanical` on a lockfile-only
+# diff. Fork PRs, Dependabot and release-please heads are skipped.
 #
 # No `labeled` / `unlabeled` trigger: the reusable jobs ignore label events,
 # and each one would still start a run.
 #
 # The push paths include this file because provision runs on any push to
 # main. A manual run defaults to `dry-run: true`; every other event writes.
-#
-# `pull-requests: write` is granted although no job here uses it: the
-# reusable workflow's classify-pr job asks for it, and a caller that grants
-# less than any one job asks for fails at startup on every event.
 
 on:
   issues:
     types: [opened, reopened, edited, closed]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
     paths: [.github/issue-labels.json, .github/workflows/issue-labels.yml]
@@ -56,4 +52,3 @@ jobs:
     with:
       mode: ${{ inputs.mode || 'audit' }}
       dry-run: ${{ inputs.dry-run || false }}
-      pr-labels: false
