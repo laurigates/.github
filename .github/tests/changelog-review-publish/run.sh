@@ -116,6 +116,8 @@ EFFECTIVE_LATEST|${{ needs.check-changelog.outputs.effective_latest }}
 WINDOWED|${{ needs.check-changelog.outputs.windowed }}
 COMMIT_TYPE_SCOPE|${{ inputs.commit-type-scope }}
 ISSUE_OWNER|${{ github.repository_owner }}
+AUTO_MERGE|${{ inputs.auto-merge-ratchet }}
+DEFAULT_BRANCH|${{ github.event.repository.default_branch }}
 WIRING
 
 step_field "$PUBLISH_STEP" .run > "$work/publish.sh"
@@ -237,7 +239,8 @@ setup_case() {
   echo '[]' > "$C/stub/list.json"
 }
 
-run_publish() {
+run_publish() { # [AUTO_MERGE value, default false] [GITHUB_REF_NAME, default main]
+  local auto_merge="${1:-false}" ref_name="${2:-main}"
   : > "$C/output"; : > "$C/summary"
   set +e
   (
@@ -248,7 +251,8 @@ run_publish() {
       ISSUE_TITLE="$TITLE" BODY_FILE="$body_file" ENTRY_FILE="$entry_file" \
       ISSUE_LABELS='changelog-review, maintenance' ASSIGNEE=laurigates ISSUE_OWNER=repo-owner \
       VERSION_FILE=.claude-code-version-check.json EFFECTIVE_LATEST=2.1.300 WINDOWED=false \
-      COMMIT_TYPE_SCOPE='chore(project-plugin)' \
+      COMMIT_TYPE_SCOPE='chore(project-plugin)' AUTO_MERGE="$auto_merge" \
+      GITHUB_REF_NAME="$ref_name" DEFAULT_BRANCH=main \
       bash --noprofile --norc -eo pipefail "$work/publish.sh"
   ) > "$C/stdout" 2> "$C/stderr"
   RC=$?
@@ -306,6 +310,8 @@ pr_call="$(printf '%s\n' "$CALLS" | grep '^pr create' || true)"
 assert_lacks "$pr_call" '--assignee' "pr create"
 assert_contains "$CALLS" $'api -X POST repos/o/r/issues/102/labels --input -\ttoken=workflow-token' "PR labels via workflow token"
 assert_eq "$(sed -n 's/^issue_number=//p' "$C/output")" 101 "issue_number output"
+assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output (auto-merge off by default)"
+assert_contains "$(cat "$C/summary")" 'auto-merge off' "summary names the auto-merge state"
 assert_processing
 assert_eq "$(git -C "$C/repo" status --porcelain -- "$body_file")" '?? triage-issue-body.md' "agent body file left as written (untracked)"
 assert_lacks "$(cat "$C/repo/$body_file")" '## Processing' "agent body file is not rewritten"
@@ -368,6 +374,32 @@ setup_case empty-body
 run_publish
 ok; [ "$RC" -ne 0 ] || fail "expected a non-zero exit for an empty issue body"
 assert_eq "$(count_calls 'issue create')" 0 "gh issue create calls"
+
+# ------------- auto-merge on: the scope gate passes the state-file-only commit
+setup_case auto-merge
+run_publish true
+assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
+assert_eq "$(count_calls 'pr merge')" 0 "gh pr merge calls (the merge is the next step's, with the tested retry)"
+assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" true "ratchet_scoped output"
+assert_eq "$(sed -n 's/^ratchet_branch=//p' "$C/output")" chore/changelog-triage-2.1.300 "ratchet_branch output"
+assert_contains "$(cat "$C/summary")" 'auto-merge requested' "summary"
+
+# ------- the commit carries another file: the gate withholds auto-merge
+setup_case auto-merge-scope
+sed -i 's|^git add -- "$VERSION_FILE"$|git add -- "$VERSION_FILE" README.md|' "$work/publish.sh"
+echo extra >> "$C/repo/README.md"
+run_publish true
+sed -i 's|^git add -- "$VERSION_FILE" README.md$|git add -- "$VERSION_FILE"|' "$work/publish.sh"
+assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
+assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output"
+assert_contains "$(cat "$C/stdout")" 'changes more than .claude-code-version-check.json' "stdout warning"
+
+# ---- dispatched from another branch: the PR would carry that branch's commits
+setup_case auto-merge-non-default-ref
+run_publish true feature/x
+assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
+assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output"
+assert_contains "$(cat "$C/stdout")" "not the default branch 'main'" "stdout warning"
 
 # ---------------------- the agent edited the state file itself: harness wins
 setup_case agent-edited-state
