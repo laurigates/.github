@@ -3,7 +3,8 @@
 # shellcheck disable=SC2016
 #
 # Regression test: the "Enable auto-merge" step of
-# reusable-auto-merge-image-updater.yml must survive a sibling image-updater PR
+# reusable-auto-merge-image-updater.yml (and every other TARGETS entry, such as
+# reusable-changelog-review.yml's "Enable ratchet auto-merge") must survive a sibling image-updater PR
 # moving `main` between gh's mergeability read and its merge mutation
 # ("Base branch was modified. Review and try the merge again.").
 #
@@ -19,9 +20,16 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 NAME=auto-merge-retry
-WORKFLOW=.github/workflows/reusable-auto-merge-image-updater.yml
-STEP="Enable auto-merge"
-ALLOWED=("$WORKFLOW|$STEP")
+# Every step that merges a PR: workflow|step|expected env.HEAD_REF|expected
+# env.MERGE_METHOD. Each body is run through every scenario below. The first
+# entry is the reference body the scan's failure message points to.
+TARGETS=(
+  '.github/workflows/reusable-auto-merge-image-updater.yml|Enable auto-merge|${{ github.ref_name }}|${{ inputs.merge-method }}'
+  '.github/workflows/reusable-changelog-review.yml|Enable ratchet auto-merge|${{ steps.publish.outputs.ratchet_branch }}|squash'
+)
+ALLOWED=()
+for t in "${TARGETS[@]}"; do IFS='|' read -r w s _ <<< "$t"; ALLOWED+=("$w|$s"); done
+IFS='|' read -r WORKFLOW STEP _ <<< "${TARGETS[0]}"
 SENTINEL=STUB-GH-7f3a9c
 
 fatal() { echo "FATAL: $*" >&2; exit 1; }
@@ -37,6 +45,7 @@ CASE=setup
 fail() { printf '  FAIL [%s] %s\n' "$CASE" "$1"; failures=$((failures + 1)); }
 check() { checks=$((checks + 1)); }
 
+run_target() {
 # ---------------------------------------------------------------- extraction
 step_q=".jobs[].steps[] | select(.name == \"$STEP\")"
 [ "$(yq "[$step_q] | length" "$WORKFLOW")" = 1 ] ||
@@ -53,17 +62,17 @@ fi
 
 env_val() { yq -r "$step_q | .env.$1 // \"\"" "$WORKFLOW"; }
 
-CASE=contract
+CASE="$STEP: contract"
 check
 if grep -qF '${{' "$work/body.raw"; then
   fail "run body interpolates \${{ }} expressions; read inputs through env: instead"
 fi
 check
-[ "$(env_val HEAD_REF)" = '${{ github.ref_name }}' ] ||
-  fail "env.HEAD_REF is not \${{ github.ref_name }} (got '$(env_val HEAD_REF)')"
+[ "$(env_val HEAD_REF)" = "$WANT_HEAD_REF" ] ||
+  fail "env.HEAD_REF is not $WANT_HEAD_REF (got '$(env_val HEAD_REF)')"
 check
-[ "$(env_val MERGE_METHOD)" = '${{ inputs.merge-method }}' ] ||
-  fail "env.MERGE_METHOD is not \${{ inputs.merge-method }} (got '$(env_val MERGE_METHOD)')"
+[ "$(env_val MERGE_METHOD)" = "$WANT_MERGE_METHOD" ] ||
+  fail "env.MERGE_METHOD is not $WANT_MERGE_METHOD (got '$(env_val MERGE_METHOD)')"
 MAX_ATTEMPTS="$(env_val MAX_ATTEMPTS)"
 SLEEP_BASE="$(env_val SLEEP_BASE)"
 check
@@ -138,8 +147,8 @@ HEAD=image-updater-org/app/svc-1.2.3
 
 # run_case NAME METHOD VIEW_SEQ MERGE_SEQ   (sequences are |-separated)
 run_case() {
-  CASE=$1
-  local dir="$work/case-$1"
+  CASE="$STEP: $1"
+  local dir="$work/case-${STEP// /-}-$1"
   mkdir -p "$dir/cwd"
   tr '|' '\n' <<< "$3" > "$dir/view.seq"
   tr '|' '\n' <<< "$4" > "$dir/merge.seq"
@@ -224,6 +233,14 @@ expect_count "$MERGE" 1 "gh pr merge"
 expect_sleeps "$B"
 expect_out "::warning::gh pr merge attempt 1/$MAX_ATTEMPTS failed, retrying in ${B}s: $DELETE_ERR"
 expect_out "already merged"
+
+}
+
+for t in "${TARGETS[@]}"; do
+  IFS='|' read -r WORKFLOW STEP WANT_HEAD_REF WANT_MERGE_METHOD <<< "$t"
+  run_target
+done
+IFS='|' read -r WORKFLOW STEP _ <<< "${TARGETS[0]}"
 
 # ---------------------------------------------------------------- class scan
 # Every step that merges a PR, or enables auto-merge, is exposed to the same
