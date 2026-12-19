@@ -329,7 +329,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           FILE_PATTERNS: ${{ inputs.file-patterns }}
           GIT_GLOB_PATHSPECS: '1'
-          RUFF_VERSION: '0.17.6'
+          RUFF_VERSION: '0.17.7'
           RUFF_SHA256: '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3'
           RUFF_SELECT: 'C901,ERA001,PLR0913,PLR2004,S110,S112,T201,T203,TD003'
         run: |
@@ -492,7 +492,7 @@ jobs:
         # Failure here is classified by the 'Classify analysis outcome' step
         # below rather than failing the job outright.
         continue-on-error: true
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: ${{ inputs.allowed-bots }}
