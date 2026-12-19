@@ -117,6 +117,7 @@ WINDOWED|${{ needs.check-changelog.outputs.windowed }}
 COMMIT_TYPE_SCOPE|${{ inputs.commit-type-scope }}
 ISSUE_OWNER|${{ github.repository_owner }}
 AUTO_MERGE|${{ inputs.auto-merge-ratchet }}
+DEFAULT_BRANCH|${{ github.event.repository.default_branch }}
 WIRING
 
 step_field "$PUBLISH_STEP" .run > "$work/publish.sh"
@@ -238,8 +239,8 @@ setup_case() {
   echo '[]' > "$C/stub/list.json"
 }
 
-run_publish() { # [AUTO_MERGE value, default false]
-  local auto_merge="${1:-false}"
+run_publish() { # [AUTO_MERGE value, default false] [GITHUB_REF_NAME, default main]
+  local auto_merge="${1:-false}" ref_name="${2:-main}"
   : > "$C/output"; : > "$C/summary"
   set +e
   (
@@ -251,6 +252,7 @@ run_publish() { # [AUTO_MERGE value, default false]
       ISSUE_LABELS='changelog-review, maintenance' ASSIGNEE=laurigates ISSUE_OWNER=repo-owner \
       VERSION_FILE=.claude-code-version-check.json EFFECTIVE_LATEST=2.1.300 WINDOWED=false \
       COMMIT_TYPE_SCOPE='chore(project-plugin)' AUTO_MERGE="$auto_merge" \
+      GITHUB_REF_NAME="$ref_name" DEFAULT_BRANCH=main \
       bash --noprofile --norc -eo pipefail "$work/publish.sh"
   ) > "$C/stdout" 2> "$C/stderr"
   RC=$?
@@ -391,6 +393,13 @@ sed -i 's|^git add -- "$VERSION_FILE" README.md$|git add -- "$VERSION_FILE"|' "$
 assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
 assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output"
 assert_contains "$(cat "$C/stdout")" 'changes more than .claude-code-version-check.json' "stdout warning"
+
+# ---- dispatched from another branch: the PR would carry that branch's commits
+setup_case auto-merge-non-default-ref
+run_publish true feature/x
+assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
+assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output"
+assert_contains "$(cat "$C/stdout")" "not the default branch 'main'" "stdout warning"
 
 # ---------------------- the agent edited the state file itself: harness wins
 setup_case agent-edited-state

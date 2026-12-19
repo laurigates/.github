@@ -681,6 +681,7 @@ jobs:
           COMMIT_TYPE_SCOPE: ${{ inputs.commit-type-scope }}
           ISSUE_OWNER: ${{ github.repository_owner }}
           AUTO_MERGE: ${{ inputs.auto-merge-ratchet }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           REPO="$GITHUB_REPOSITORY"
@@ -814,15 +815,21 @@ jobs:
           apply_metadata "${pr_url##*/}"
           PR_META="$META"
 
-          # 6. Scope gate for the optional auto-merge step below: the commit
-          # must change exactly one file, the state file, so nothing the agent
-          # wrote can ride along. The merge itself is a separate step with the
-          # tested retry (.github/tests/auto-merge-retry).
+          # 6. Scope gate for the optional auto-merge step below. The run must
+          # be on the default branch, which `gh pr create` targets, so the
+          # ratchet commit is the PR's only commit (a dispatch from another
+          # branch would carry that branch's commits into the PR). And the
+          # commit must change exactly one file, the state file, so nothing the
+          # agent wrote can ride along. The merge itself is a separate step
+          # with the tested retry (.github/tests/auto-merge-retry).
           echo "ratchet_branch=$BRANCH" >> "$GITHUB_OUTPUT"
           MERGE_NOTE="auto-merge off"
           if [ "$AUTO_MERGE" = "true" ]; then
             changed="$(git diff --name-only HEAD~1 HEAD)"
-            if [ "$changed" = "$VERSION_FILE" ]; then
+            if [ -z "$DEFAULT_BRANCH" ] || [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+              MERGE_NOTE="auto-merge NOT requested: run on '$GITHUB_REF_NAME', not the default branch '$DEFAULT_BRANCH'"
+              echo "::warning::$MERGE_NOTE"
+            elif [ "$changed" = "$VERSION_FILE" ]; then
               echo "ratchet_scoped=true" >> "$GITHUB_OUTPUT"
               MERGE_NOTE="auto-merge requested (squash, after required checks)"
             else
