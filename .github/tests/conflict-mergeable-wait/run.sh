@@ -35,6 +35,8 @@ ALLOWED=(
   "$AR_WF_DEFAULT|$AR_STEP"
   "$FR_WF_DEFAULT|$FR_STEP"
   ".github/workflows/reusable-auto-merge-image-updater.yml|Enable auto-merge"
+  # Same body as the line above, run through the same scenarios by auto-merge-retry.
+  ".github/workflows/reusable-changelog-review.yml|Enable ratchet auto-merge"
 )
 SENTINEL=STUB-GH-c41e8b
 RP_BRANCH=release-please--branches--main

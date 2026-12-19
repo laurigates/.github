@@ -113,6 +113,11 @@ on:
         # so the default window never trips the caller's own warning.
         default: 25
         type: number
+      auto-merge-ratchet:
+        description: 'Enable auto-merge (squash) on the ratchet PR once the publish step has verified its commit changes only version-file; the caller''s required checks still gate the merge. Needs repository auto-merge and RELEASE_PLEASE_TOKEN.'
+        required: false
+        default: false
+        type: boolean
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
@@ -675,6 +680,7 @@ jobs:
           WINDOWED: ${{ needs.check-changelog.outputs.windowed }}
           COMMIT_TYPE_SCOPE: ${{ inputs.commit-type-scope }}
           ISSUE_OWNER: ${{ github.repository_owner }}
+          AUTO_MERGE: ${{ inputs.auto-merge-ratchet }}
         run: |
           set -euo pipefail
           REPO="$GITHUB_REPOSITORY"
@@ -808,11 +814,83 @@ jobs:
           apply_metadata "${pr_url##*/}"
           PR_META="$META"
 
+          # 6. Scope gate for the optional auto-merge step below: the commit
+          # must change exactly one file, the state file, so nothing the agent
+          # wrote can ride along. The merge itself is a separate step with the
+          # tested retry (.github/tests/auto-merge-retry).
+          echo "ratchet_branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          MERGE_NOTE="auto-merge off"
+          if [ "$AUTO_MERGE" = "true" ]; then
+            changed="$(git diff --name-only HEAD~1 HEAD)"
+            if [ "$changed" = "$VERSION_FILE" ]; then
+              echo "ratchet_scoped=true" >> "$GITHUB_OUTPUT"
+              MERGE_NOTE="auto-merge requested (squash, after required checks)"
+            else
+              MERGE_NOTE="auto-merge NOT requested: the commit changes more than $VERSION_FILE"
+              echo "::warning::$MERGE_NOTE ($(printf '%s' "$changed" | tr '\n' ' '))"
+            fi
+          fi
+
           {
             echo "### Changelog triage published"
             echo "- $FILED: $ISSUE_META"
-            echo "- Ratchet PR $pr_url: $PR_META"
+            echo "- Ratchet PR $pr_url: $PR_META; $MERGE_NOTE"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enable ratchet auto-merge
+        # Opt-in (auto-merge-ratchet), and only when the publish step's scope
+        # gate saw a commit that changes nothing but the state file. The
+        # caller's required checks still decide the merge. The body is the
+        # image-updater "Enable auto-merge" retry, verbatim: `--auto` merges at
+        # once when the PR already reads CLEAN, and a sibling merge landing
+        # between gh's read and its mutation is rejected ("Base branch was
+        # modified"). .github/tests/auto-merge-retry runs both bodies.
+        if: ${{ inputs.auto-merge-ratchet && steps.publish.outputs.ratchet_scoped == 'true' }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REF: ${{ steps.publish.outputs.ratchet_branch }}
+          MERGE_METHOD: squash
+          MAX_ATTEMPTS: '6'
+          SLEEP_BASE: '5'
+        run: |
+          attempt=1
+          delay="$SLEEP_BASE"
+          while :; do
+            # After `main` moves, GitHub recomputes mergeability and reports
+            # UNKNOWN meanwhile; wait (bounded) for it to settle so gh reads a
+            # real merge state. A failed read counts as settled.
+            polls=0
+            while [ "$polls" -lt "$MAX_ATTEMPTS" ]; do
+              pr_state=$(gh pr view "$HEAD_REF" --json state,mergeable --jq '.state + " " + .mergeable' 2>/dev/null || true)
+              case "$pr_state" in
+                "MERGED "*) echo "PR for $HEAD_REF is already merged"; exit 0 ;;
+                *" UNKNOWN") ;;
+                *) break ;;
+              esac
+              polls=$((polls + 1))
+              echo "Mergeability UNKNOWN; waiting ${SLEEP_BASE}s ($polls/$MAX_ATTEMPTS)"
+              sleep "$SLEEP_BASE"
+            done
+
+            if out=$(gh pr merge --auto --delete-branch "--${MERGE_METHOD}" "$HEAD_REF" 2>&1); then
+              printf '%s\n' "$out"
+              exit 0
+            fi
+
+            # Keep gh's own message in the log; annotations show one line only.
+            printf '%s\n' "$out" >&2
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+              echo "::error::gh pr merge failed after $attempt attempts: ${out//$'\n'/ }"
+              exit 1
+            fi
+            echo "::warning::gh pr merge attempt $attempt/$MAX_ATTEMPTS failed, retrying in ${delay}s: ${out//$'\n'/ }"
+            sleep "$delay"
+            attempt=$((attempt + 1))
+            delay=$((delay * 2))
+          done
+
 
       # Token counts for prompt tuning (issue #54). The job log cannot carry
       # them: with show_full_output off the action logs only duration, turns,
