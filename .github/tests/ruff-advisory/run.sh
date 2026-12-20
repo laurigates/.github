@@ -229,7 +229,7 @@ eq "$(awk 'prev == "--config" { print } { prev = $0 }' <<<"$ARGS" | LC_ALL=C sor
 has "$S" "${W}-dash.py,line=1,title=ruff T201::\`print\` found" "leading-dash file"
 has "$S" "${W}src/100%25%2Ca%3Ab.py,line=1,title=ruff T201::\`print\` found" "% , : escaped in path"
 has "$S" "${W}src/new%0Aline.py,line=1,title=ruff T201::\`print\` found" "newline escaped in path"
-has "$S" "${W}src/hits.py,line=9,title=ruff PLR0913::Too many arguments in function definition (5 > 4)" "PLR0913"
+has "$S" "${W}src/hits.py,line=9,title=ruff PLR0913::Too many parameters in function definition (5 > 4)" "PLR0913"
 has "$S" "${W}src/hits.py,line=14,title=ruff PLR2004::Magic value used in comparison, consider replacing \`42\` with a constant variable" "PLR2004"
 has "$S" "${W}src/hits.py,line=15,title=ruff T201::\`print\` found" "T201"
 has "$S" "${W}src/hits.py,line=16,title=ruff T203::\`pprint\` found" "T203"
