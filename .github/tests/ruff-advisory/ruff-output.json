@@ -1,5 +1,5 @@
 {
-  "ruff_version": "0.17.6",
+  "ruff_version": "0.17.7",
   "output": [
     {
       "cell": null,
@@ -176,11 +176,11 @@
         "column": 5,
         "row": 9
       },
-      "message": "Too many arguments in function definition (5 > 4)",
-      "name": "too-many-arguments",
+      "message": "Too many parameters in function definition (5 > 4)",
+      "name": "too-many-parameters",
       "noqa_row": 9,
       "severity": "error",
-      "url": "https://docs.astral.sh/ruff/rules/too-many-arguments"
+      "url": "https://docs.astral.sh/ruff/rules/too-many-parameters"
     },
     {
       "cell": null,
@@ -266,10 +266,10 @@
         "row": 16
       },
       "message": "`pprint` found",
-      "name": "p-print",
+      "name": "pprint",
       "noqa_row": 16,
       "severity": "error",
-      "url": "https://docs.astral.sh/ruff/rules/p-print"
+      "url": "https://docs.astral.sh/ruff/rules/pprint"
     },
     {
       "cell": null,
