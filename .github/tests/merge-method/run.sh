@@ -4,7 +4,7 @@
 # EXTRACTS the shipped step body with yq (no retyped copy) and runs it per case
 # against a stub `gh` that logs every call and answers the label reads. The
 # decision script itself is tested in laurigates/claude-plugins
-# (git-plugin/scripts/tests/test-pr-merge-method.sh); each case here feeds a
+# (plugins/git-plugin/scripts/tests/test-pr-merge-method.sh); each case here feeds a
 # canned KEY=VALUE result and checks only what this step adds: the check run's
 # title and conclusion, the label swap, the override keeping only the human label, a missing label
 # not failing the run, and a script ERROR failing it after posting a neutral

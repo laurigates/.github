@@ -20,7 +20,7 @@
 # against a stub `gh` that logs every call and its stdin, and a stand-in for
 # issue-labels.py that logs its arguments and prints a canned result. The
 # script's own decisions are tested in laurigates/claude-plugins
-# (git-plugin/scripts/tests/test-issue-labels.sh); these cases check only what
+# (plugins/git-plugin/scripts/tests/test-issue-labels.sh); these cases check only what
 # the steps add: a dry run writes nothing, a step writes only when DRY_RUN is
 # exactly `false`, a normal run sends exactly the labels classify returned,
 # a malformed result applies nothing, an absent taxonomy is not a provision
@@ -612,7 +612,7 @@ CASE=shared-bodies
 ok; cmp -s "$work/classify.sh" "$work/classify-pr.sh" || fail "Classify differs between classify-issue and classify-pr"
 ok; cmp -s "$work/apply.sh" "$work/apply-pr.sh" || fail "Apply labels differs between classify-issue and classify-pr"
 
-mkdir -p "$work/bin" "$work/ws/.issue-labels/git-plugin/scripts" "$work/stub"
+mkdir -p "$work/bin" "$work/ws/.issue-labels/plugins/git-plugin/scripts" "$work/stub"
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stub gh: logs each call, the stdin of a call given `--input -`, and the file
@@ -662,7 +662,7 @@ chmod +x "$work/bin/gh"
 # Stand-in for the pinned script: logs its arguments, then prints the canned
 # output for the subcommand (per issue when classify-<n>.out exists) and exits
 # with the canned status.
-cat >"$work/ws/.issue-labels/git-plugin/scripts/issue-labels.py" <<'EOF'
+cat >"$work/ws/.issue-labels/plugins/git-plugin/scripts/issue-labels.py" <<'EOF'
 import os, sys
 
 args = sys.argv[1:]

@@ -10,7 +10,7 @@ paths:
 
 # `reusable-issue-labels.yml`
 
-- **`reusable-issue-labels.yml`** — keeps issue and PR labels in step with a repository's label taxonomy, with no model. Every decision is `git-plugin/scripts/issue-labels.py` from laurigates/claude-plugins at the commit pinned in the `plugins-ref` input, which `renovate.json` bumps (see `.claude/rules/workflow-renovate.md`); the vocabulary and who sets and clears each label are in `git-plugin/skills/github-labels/SKILL.md` there and, in short form, in `.rulesync/rules/github-metadata-hygiene.md` here. The caller's event picks the job:
+- **`reusable-issue-labels.yml`** — keeps issue and PR labels in step with a repository's label taxonomy, with no model. Every decision is `plugins/git-plugin/scripts/issue-labels.py` from laurigates/claude-plugins at the commit pinned in the `plugins-ref` input, which `renovate.json` bumps (see `.claude/rules/workflow-renovate.md`); the vocabulary and who sets and clears each label are in `plugins/git-plugin/skills/github-labels/SKILL.md` there and, in short form, in `.rulesync/rules/github-metadata-hygiene.md` here. The caller's event picks the job:
 
   | Caller event | Job | Does |
   |---|---|---|

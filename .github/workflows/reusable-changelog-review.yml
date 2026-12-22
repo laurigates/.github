@@ -598,7 +598,7 @@ jobs:
 
             For each deprecated identifier listed above, cite the upstream version, the replacement, and the referencing file(s) from the candidate list. Leave this section out only when the list is empty. (Catching this class is why claude-plugins#1638 exists.)
 
-            - (e.g. `TaskOutput` deprecated in 2.1.83 → use `Read`; referenced in `hooks-plugin/hooks/bash-antipatterns.sh`)
+            - (e.g. `TaskOutput` deprecated in 2.1.83 → use `Read`; referenced in `plugins/hooks-plugin/hooks/bash-antipatterns.sh`)
 
             ## Follow-up tasks
 

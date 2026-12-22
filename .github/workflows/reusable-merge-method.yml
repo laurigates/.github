@@ -17,10 +17,10 @@ name: Merge Method (Reusable)
 #     human label to hand the choice back. The labels themselves are provisioned by laurigates/gitops
 #     (labels.tf); a repo without them still gets the check run.
 #
-# The decision is git-plugin/scripts/pr-merge-method.py in laurigates/claude-plugins,
+# The decision is plugins/git-plugin/scripts/pr-merge-method.py in laurigates/claude-plugins,
 # the same script the git-plugin `gh pr merge` hook runs, fetched at the
 # commit pinned in `plugins-ref`. Its rule table lives in
-# git-plugin/skills/github-pr-title/merge-strategies.md.
+# plugins/git-plugin/skills/github-pr-title/merge-strategies.md.
 #
 # Label and check-run writes made with GITHUB_TOKEN start no workflow, so the
 # `labeled`/`unlabeled` triggers below fire only on human label changes and the
@@ -60,14 +60,14 @@ on:
   workflow_call:
     inputs:
       plugins-ref:
-        description: 'laurigates/claude-plugins commit that provides git-plugin/scripts/pr-merge-method.py'
+        description: 'laurigates/claude-plugins commit that provides plugins/git-plugin/scripts/pr-merge-method.py'
         required: false
         type: string
         # A laurigates/claude-plugins commit. renovate.json proposes the head of
         # its main in a weekly "claude-plugins plugins-ref" PR (#109); before
         # merging one, re-read the KEY=VALUE lines the publish step reads from
         # pr-merge-method.py (STATUS, METHOD, OVERRIDE, RULE, REASON, ...).
-        default: '6a1fa8907f5ba77df4003c53de8cd7fa3ad78655'
+        default: 'da4dfc55700c95bdc479172bcf3221ec268d5186'
 
 permissions:
   checks: write
@@ -94,7 +94,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .merge-method
-          sparse-checkout: git-plugin/scripts/pr-merge-method.py
+          sparse-checkout: plugins/git-plugin/scripts/pr-merge-method.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -105,7 +105,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -uo pipefail
-          python3 .merge-method/git-plugin/scripts/pr-merge-method.py --repo "$REPO" --pr "$PR" >"$RUNNER_TEMP/merge-method.txt"
+          python3 .merge-method/plugins/git-plugin/scripts/pr-merge-method.py --repo "$REPO" --pr "$PR" >"$RUNNER_TEMP/merge-method.txt"
           echo "decide exit: $?"
           cat "$RUNNER_TEMP/merge-method.txt"
 
