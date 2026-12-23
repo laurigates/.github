@@ -292,6 +292,18 @@ for entry in "${STEPS[@]}"; do
 done
 [ "$(yq '[.. | select(tag == "!!map" and has("defaults"))] | length' "$WORKFLOW")" = 0 ] ||
   fatal "the workflow sets defaults:; update the interpreter this harness uses"
+# The check step resets PATH to /usr/bin:/bin. macOS keeps sha256sum in /sbin,
+# so there the extracted reset also gets a directory holding only that tool.
+# An injected PATH entry is still dropped, which the path-tamper case checks.
+if ! (PATH=/usr/bin:/bin; command -v sha256sum) >/dev/null; then
+  sha256sum_bin="$(command -v sha256sum)" || fatal "sha256sum not found on PATH"
+  [ "$(grep -cx 'PATH=/usr/bin:/bin' "$work/check.sh")" = 1 ] ||
+    fatal "'$CHECK_STEP' has no single PATH=/usr/bin:/bin line to extend"
+  mkdir -p "$work/sysbin"
+  ln -s "$sha256sum_bin" "$work/sysbin/sha256sum"
+  sed "s|^PATH=/usr/bin:/bin\$|&:$work/sysbin|" "$work/check.sh" > "$work/check.tmp"
+  mv "$work/check.tmp" "$work/check.sh"
+fi
 
 # ---------------------------------------------------------------- stubs
 REAL_GIT="$(command -v git)"
