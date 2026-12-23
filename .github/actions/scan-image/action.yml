@@ -18,11 +18,11 @@ inputs:
     default: 'true'
   scanners:
     description: >
-      Trivy scanners. Narrowed to `vuln` on purpose: Trivy's own default for
-      `image` is vuln+secret, and making a check blocking while also widening
-      what it catches is two changes. Re-enabling `secret` is a follow-up.
+      Trivy scanners. `secret` was added once every consumer's current image
+      had been scanned with it and none held a secret (#59). Trivy masks the
+      matched value in its table output.
     required: false
-    default: 'vuln'
+    default: 'vuln,secret'
   trivy-version:
     description: 'Trivy binary version'
     required: false
@@ -166,7 +166,7 @@ runs:
           # response to the former is to switch the gate off.
           case "$rc" in
             0)  echo "clean: ${plat}" ;;
-            13) FOUND=1; echo "::error::${SEVERITY} findings with fixes available on ${plat}" ;;
+            13) FOUND=1; echo "::error::${SEVERITY} findings on ${plat}: fixable vulnerabilities or a secret in a layer" ;;
             *)  echo "::error::Trivy itself failed on ${plat} (exit ${rc}). That is not a clean scan."; exit "$rc" ;;
           esac
         done < "$TARGETS_FILE"
