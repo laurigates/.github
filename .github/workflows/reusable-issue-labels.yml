@@ -148,7 +148,7 @@ on:
         # A laurigates/claude-plugins commit. renovate.json proposes the head of
         # its main in a weekly "claude-plugins plugins-ref" PR (#109); before
         # merging one, re-read what the steps parse from issue-labels.py's output.
-        default: 'da4dfc55700c95bdc479172bcf3221ec268d5186'
+        default: '25d4e8d63998a9f165b5c8a3aa5abdc5ee93f0a9'
       dry-run:
         description: 'Print what would change and write nothing'
         required: false
