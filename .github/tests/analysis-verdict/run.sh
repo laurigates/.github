@@ -63,6 +63,16 @@ fixture empty.json ''
 # reports success because the action itself found the structured_output.
 fixture reshaped.json "{\"messages\":[$INIT,{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":12,\"structured_output\":{\"total_issues\":2,\"critical_issues\":2,\"findings\":[{\"severity\":\"Critical\",\"category\":\"A03\",\"description\":\"sqli\"}]}}]}"
 
+# A caller repository whose HEAD edits scan.yml and leaves other.yml as it is
+# on origin/main.
+g() { git -C "$work/caller" -c user.name=f -c user.email=f@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
+git init -q "$work/caller"
+mkdir -p "$work/caller/.github/workflows"
+echo 'on: pull_request' | tee "$work/caller/.github/workflows/scan.yml" > "$work/caller/.github/workflows/other.yml"
+g add -A && g commit -q -m base && g update-ref refs/remotes/origin/main HEAD
+echo '# edited' >> "$work/caller/.github/workflows/scan.yml"
+g commit -q -am edit
+
 # run_case <name> <outcome> <execution-file-or-empty> [publish-degraded]
 # The fourth argument is what the publish step wrote as `degraded`. It
 # defaults to 'false' (publish read a payload), so the failure-path cases
@@ -210,6 +220,33 @@ for WF in "${workflows[@]}"; do
   run_case success-publish-no-output success verdict.json ''
   assert_rc 1
   assert_in "$OUT" 'could not read the findings'
+
+  # 4c. claude-code-action exits 0 without an execution file when the caller
+  #     workflow differs from the default branch's copy (#221). Only that case
+  #     is green; the same missing file on an unedited caller stays red.
+  ok
+  yq -e '[.jobs.*.steps[] | select(.id == "verdict")] | .[0].env | (.WORKFLOW_REF == "${{ github.workflow_ref }}" and .DEFAULT_BRANCH == "${{ github.event.repository.default_branch }}")' "$WF" >/dev/null 2>&1 \
+    || fail "verdict step does not read WORKFLOW_REF and DEFAULT_BRANCH from the github context"
+  for sc in edited:scan.yml@refs/pull/7/merge:main:0 at-in-branch:scan.yml@refs/heads/a@b:main:0 \
+            unedited:other.yml@refs/pull/7/merge:main:1 no-default-ref:scan.yml@refs/pull/7/merge:gone:1; do
+    IFS=: read -r sname sref sdef src <<<"$sc"
+    pushd "$work/caller" >/dev/null
+    WORKFLOW_REF="o/r/.github/workflows/$sref" DEFAULT_BRANCH="$sdef" run_case "caller-$sname" success '' true
+    popd >/dev/null
+    assert_rc "$src"
+    if [ "$src" = 0 ]; then
+      assert_lines "$OUT" '^::warning::' 1
+      assert_lines "$OUT" '^::error' 0
+      assert_in "$GITHUB_STEP_SUMMARY" 'nothing was analysed'
+    else
+      assert_in "$OUT" 'could not read the findings'
+    fi
+  done
+  # An edited caller does not excuse a transcript that was there but unread.
+  pushd "$work/caller" >/dev/null
+  WORKFLOW_REF="o/r/.github/workflows/scan.yml@refs/pull/7/merge" DEFAULT_BRANCH=main run_case caller-edited-reshaped success reshaped.json true
+  popd >/dev/null
+  assert_rc 1
 
   # 5. Behaviour.
   run_case no-structured-output failure no-verdict.json

@@ -6,6 +6,7 @@
 #      includes workflow_call) and declares a top-level `permissions:` map, so
 #      a caller never hands it more token scope than it asked for. GitHub
 #      accepts both extensions for workflow files, so both are scanned.
+#      Every job sets `timeout-minutes`.
 #   2. The lint gate (.github/workflows/lint.yml) runs the discovery runner
 #      `bash .github/tests/run.sh` in exactly one step that has no `if:` and
 #      no `continue-on-error`, runs no single test on its own (the runner
@@ -66,6 +67,10 @@ for f in ${reusables[@]+"${reusables[@]}"}; do
     '!!str') fail "$f: top-level \`permissions:\` is the string '$(yq '.permissions' "$f")'; declare an explicit map of scopes" ;;
     *) fail "$f: no top-level \`permissions:\` map" ;;
   esac
+  # GitHub's default is 360 minutes, which a hung job bills in full (#221).
+  # A job that calls another workflow cannot set one.
+  untimed="$(yq '[.jobs | to_entries | .[] | select(.value | (has("uses") or has("timeout-minutes")) | not) | .key] | join(" ")' "$f")"
+  if [ -z "$untimed" ]; then pass; else fail "$f: job(s) without \`timeout-minutes\`: $untimed"; fi
 done
 
 # ------------------------------------------------------------ 2. lint gate
