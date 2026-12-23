@@ -23,6 +23,10 @@ description: >-
 # own steps in between. The second call re-runs the duplicate guard, which is
 # harmless and narrows the check-then-create window rather than widening it.
 #
+# Rolling mode (`rolling: 'true'`, needs `script`, `title` and `title-prefix`): one issue for as
+# long as a condition lasts. The script also runs while the report is open:
+# findings are added to it as a comment, and a clean run closes it (rolling.sh).
+#
 # Issue numbers in this file are laurigates/claude-plugins issues.
 #
 # Lifecycle (#3346, claude-plugins docs/issue-lifecycle.md): every filed report carries a
@@ -105,6 +109,15 @@ inputs:
       blocks the run.
     required: false
     default: 'false'
+  rolling:
+    description: >-
+      'true': the report is one issue that stays open while the condition lasts.
+      The script runs on every call. Findings open the issue, or are commented
+      on it when it is already open; an empty stdout closes it. Needs `script`,
+      `title` and `title-prefix`, and excludes `supersede`. A script that cannot
+      do its check must exit non-zero, or the open report closes as clean.
+    required: false
+    default: 'false'
   extra-labels:
     description: >-
       Comma-separated labels appended after `label` on the created issue.
@@ -177,12 +190,23 @@ runs:
         TITLE_PREFIX: ${{ inputs.title-prefix }}
         SCRIPT: ${{ inputs.script }}
         PROCESSING: ${{ inputs.processing }}
+        ROLLING: ${{ inputs.rolling }}
       run: |
         TITLE="${TITLE_TEMPLATE//\{date\}/$(date -u +%Y-%m-%d)}"
         TITLE="${TITLE//\{month\}/$(date -u +%Y-%m)}"
         if [ "$SUPERSEDE" = "true" ] && { [ -z "$TITLE" ] || [ -z "$TITLE_PREFIX" ]; }; then
           echo '::error::script-to-issue: supersede needs both title and title-prefix'
           exit 1
+        fi
+        if [ "$ROLLING" = "true" ]; then
+          if [ -z "$SCRIPT" ] || [ -z "$TITLE" ] || [ -z "$TITLE_PREFIX" ]; then
+            echo '::error::script-to-issue: rolling needs script, title and title-prefix'
+            exit 1
+          fi
+          if [ "$SUPERSEDE" = "true" ]; then
+            echo '::error::script-to-issue: rolling and supersede exclude each other'
+            exit 1
+          fi
         fi
         # Every filed report says who processes it and when it closes (#3346).
         # Checked before the audit runs, so a misconfigured caller fails on
@@ -206,9 +230,11 @@ runs:
         TITLE_PREFIX: ${{ inputs.title-prefix }}
         SUPERSEDE: ${{ inputs.supersede }}
         CURRENT_TITLE: ${{ steps.title.outputs.title }}
+        ROLLING: ${{ inputs.rolling }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         ARGS=(--label "$LABEL" --title-prefix "$TITLE_PREFIX")
+        if [ "$ROLLING" = "true" ]; then ARGS+=(--rolling); fi
         if [ "$SUPERSEDE" = "true" ]; then ARGS+=(--current-title "$CURRENT_TITLE"); fi
         bash "$ACTION_PATH/guard.sh" "${ARGS[@]}"
 
@@ -219,7 +245,9 @@ runs:
     # to collide with, so the defensive-sentinel question does not arise here.
     - name: Run the audit script
       id: run
-      if: inputs.script != '' && steps.guard.outputs.exists == 'false'
+      if: >-
+        inputs.script != ''
+        && (steps.guard.outputs.exists == 'false' || inputs.rolling == 'true')
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -269,6 +297,18 @@ runs:
           --label "$LABELS" \
           --body-file "${RUNNER_TEMP}/script-to-issue-body.md" \
           "${ARGS[@]}"
+
+    - name: Update the rolling report
+      if: inputs.rolling == 'true' && steps.guard.outputs.exists == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MATCHED: ${{ steps.guard.outputs.matched }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        bash "$ACTION_PATH/rolling.sh" --matched "$MATCHED" \
+          --body-file "${RUNNER_TEMP}/script-to-issue-body.md" --run-url "$RUN_URL"
 
     # Supersede mode: the new report (or a clean sweep) replaces the earlier
     # open reports, so they close here (#3346). A clean sweep closes them too:

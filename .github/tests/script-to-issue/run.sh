@@ -6,7 +6,8 @@
 #     the action's title/inputs step extracted and run, and the action's wiring
 #     to the two scripts in its own directory (github.action_path, not the
 #     caller's checkout);
-#   - close-test.sh: close-superseded.sh against a stub gh.
+#   - close-test.sh: close-superseded.sh against a stub gh;
+#   - rolling-test.sh: rolling.sh against a stub gh, and its wiring.
 #
 # ACTION_DIR overrides the action directory under test.
 set -uo pipefail
@@ -14,7 +15,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 dir=".github/tests/script-to-issue"
 
 total=0
-for t in guard-test.sh close-test.sh; do
+for t in guard-test.sh close-test.sh rolling-test.sh; do
   out=$(bash "$dir/$t" 2>&1)
   rc=$?
   printf '%s\n' "$out"

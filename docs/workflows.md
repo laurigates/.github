@@ -106,7 +106,7 @@ The seven Claude analysis workflows (security, quality, accessibility) skip a ru
 
 | Action | Description |
 |--------|-------------|
-| `actions/script-to-issue` | Scheduled audit to one issue: provisions the audit's label, skips while its previous report is open (or supersedes last period's), runs a script, and files its stdout with a `## Processing` section. Empty stdout files nothing. Used as `uses: laurigates/.github/.github/actions/script-to-issue@main` |
+| `actions/script-to-issue` | Scheduled audit to one issue: provisions the audit's label, skips while its previous report is open (or supersedes last period's, or with `rolling: 'true'` comments on it and closes it once clean), runs a script, and files its stdout with a `## Processing` section. Empty stdout files nothing. Used as `uses: laurigates/.github/.github/actions/script-to-issue@main` |
 
 ## Usage Example
 
