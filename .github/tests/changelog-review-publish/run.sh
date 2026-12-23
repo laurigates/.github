@@ -386,10 +386,10 @@ assert_contains "$(cat "$C/summary")" 'auto-merge requested' "summary"
 
 # ------- the commit carries another file: the gate withholds auto-merge
 setup_case auto-merge-scope
-sed -i 's|^git add -- "$VERSION_FILE"$|git add -- "$VERSION_FILE" README.md|' "$work/publish.sh"
+sed -i.bak 's|^git add -- "$VERSION_FILE"$|git add -- "$VERSION_FILE" README.md|' "$work/publish.sh"
 echo extra >> "$C/repo/README.md"
 run_publish true
-sed -i 's|^git add -- "$VERSION_FILE" README.md$|git add -- "$VERSION_FILE"|' "$work/publish.sh"
+sed -i.bak 's|^git add -- "$VERSION_FILE" README.md$|git add -- "$VERSION_FILE"|' "$work/publish.sh"
 assert_eq "$RC" 0 "exit code (stderr: $(tail -n 3 "$C/stderr" | tr '\n' ' '))"
 assert_eq "$(sed -n 's/^ratchet_scoped=//p' "$C/output")" '' "ratchet_scoped output"
 assert_contains "$(cat "$C/stdout")" 'changes more than .claude-code-version-check.json' "stdout warning"

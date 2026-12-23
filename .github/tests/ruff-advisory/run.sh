@@ -316,9 +316,16 @@ grep -q "^::warning::Ruff advisory lint: could not download ruff $VERSION; the 6
 ok
 has "$O" "hit_count=0" "download failure hit_count"
 
+# What xargs exits with when its command exits 2: 123 from GNU, 1 from BSD
+# (macOS). The warning must name exactly that status.
+XARGS_RC=0
+printf 'x\0' | xargs -0 -r bash -c 'exit 2' || XARGS_RC=$?
+case "$XARGS_RC" in 123 | 1) ;; *) fail "xargs exited $XARGS_RC for a failing command, expected 123 or 1" ;; esac
+ok
+
 # A ruff crash: green, a warning, stderr fenced so its workflow command is inert.
 run "$R" 0 STUB_RUFF_MODE=crash
-grep -q '^::warning::Ruff advisory lint: ruff exited 123 ' "$S" || { cat "$S" >&2; fail "crash warning"; }
+grep -q "^::warning::Ruff advisory lint: ruff exited $XARGS_RC " "$S" || { cat "$S" >&2; fail "crash warning"; }
 ok
 TOKEN="$(sed -nE 's/^::stop-commands::(.+)$/\1/p' "$S")"
 [ -n "$TOKEN" ] || fail "stderr not fenced by stop-commands"
@@ -336,7 +343,7 @@ has "$O" "hits=false" "garbage hits"
 run "$R" 0 STUB_RUFF_MODE=jsonfail
 jq -se 'length == 1 and (.[0] | type == "array" and length > 0)' "$TMP/run/ruff-raw.json" > /dev/null || fail "jsonfail: the stub did not write valid JSON"
 ok
-grep -q '^::warning::Ruff advisory lint: ruff exited 123 ' "$S" || { cat "$S" >&2; fail "jsonfail warning"; }
+grep -q "^::warning::Ruff advisory lint: ruff exited $XARGS_RC " "$S" || { cat "$S" >&2; fail "jsonfail warning"; }
 ok
 hasnt "$S" "$W" "jsonfail: no hit annotated"
 has "$O" "hit_count=0" "jsonfail hit_count"
