@@ -26,7 +26,7 @@
 #     tag mode on PR/issue events) or sets no `prompt` (mention mode), per
 #     src/modes/detector.ts.
 #
-#     Exempt by that rule: the seven analysis workflows (reusable-a11y-*,
+#     Exempt by that rule: the six analysis workflows (reusable-a11y-*,
 #     reusable-quality-*, reusable-security-owasp and -secrets) and
 #     reusable-auto-fix.yml. They
 #     pass a `prompt` without `track_progress`, so they run in agent mode, where

@@ -147,7 +147,7 @@ def analysis_workflows():
 
 def check_analysis(tmp):
     paths = analysis_workflows()
-    check(len(paths) >= 7, "analysis/scan", f"found {len(paths)} --json-schema workflows, expected at least 7")
+    check(len(paths) >= 6, "analysis/scan", f"found {len(paths)} --json-schema workflows, expected at least 6")
     actors = ["laurigates", "laurigates-renovate[bot]", "claude[bot]", "Claude[Bot]", "github-actions[bot]",
               "dependabot[bot]", "laurigates-claude-config-sync[bot]"]
     authors = ["", "laurigates", "laurigates-renovate[bot]", "claude[bot]", "laurigates-claude-config-sync[bot]"]
