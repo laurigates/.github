@@ -170,6 +170,11 @@ assert "J without --current-title previous is empty" "$(contains "$GHOUT" '^prev
 run "[$PREV]" --label workflow-model-audit --current-title 'Workflow model/effort audit: 2026-10'
 assert "J --current-title without --title-prefix is a usage error" "$(is_rc 2)"
 
+run "[$REPORT]" --label workflow-model-audit --title-prefix "$PREFIX" --rolling
+assert "J --rolling still reports the open issue" "$(contains "$GHOUT" '^matched=2630$')"
+assert "J --rolling summary says it is updated" "$(contains "$SUMMARY" 'updates the open report.*#2630')"
+assert "J --rolling summary does not say skipped" "$(lacks "$SUMMARY" 'Skipped')"
+
 # --- K: the composite's title/inputs step, extracted and run (#3346) ---------
 # The guard's supersede comparison and the created issue use the title this step
 # resolves, and a caller that files issues without a `## Processing` section
@@ -187,9 +192,9 @@ if len(body) != 1:
     sys.exit("expected one step with id: title")
 open(sys.argv[2], "w", encoding="utf-8").write(body[0])
 PY
-  title_step() { # <template> <supersede> <prefix> <script> <processing>
+  title_step() { # <template> <supersede> <prefix> <script> <processing> [rolling]
     : > "$tmp/out"
-    TITLE_TEMPLATE="$1" SUPERSEDE="$2" TITLE_PREFIX="$3" SCRIPT="$4" PROCESSING="$5" \
+    TITLE_TEMPLATE="$1" SUPERSEDE="$2" TITLE_PREFIX="$3" SCRIPT="$4" PROCESSING="$5" ROLLING="${6:-false}" \
       GITHUB_OUTPUT="$tmp/out" bash -e "$tmp/title.sh" >/dev/null 2>&1
     RC=$?
     GHOUT="$(<"$tmp/out")"
@@ -204,6 +209,14 @@ PY
   assert "K a guard-only caller needs no processing" "$(is_rc 0)"
   title_step '' true 'Report:' '' ''
   assert "K supersede without a title fails" "$(is_rc 1)"
+  title_step 'Drift' false 'Drift' 'bash x.sh' $'## Processing\n\n- x' true
+  assert "K a valid rolling caller passes" "$(is_rc 0)"
+  title_step 'Drift' false '' 'bash x.sh' $'## Processing\n\n- x' true
+  assert "K rolling without a title prefix fails" "$(is_rc 1)"
+  title_step 'Drift' false 'Drift' '' '' true
+  assert "K rolling without a script fails" "$(is_rc 1)"
+  title_step 'Drift' true 'Drift' 'bash x.sh' $'## Processing\n\n- x' true
+  assert "K rolling with supersede fails" "$(is_rc 1)"
 fi
 
 echo "PASS=$pass_count FAIL=$fail_count"

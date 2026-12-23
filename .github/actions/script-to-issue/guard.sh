@@ -29,8 +29,12 @@
 # which the caller closes once the new one is filed
 # (close-superseded.sh in this directory).
 #
+# Rolling mode (--rolling): the audit runs whether or not a report is open, so
+# the job summary says the open one is updated instead of calling the run
+# skipped. The outputs are the same.
+#
 # Usage:
-#   bash guard.sh --label LABEL [--title-prefix PREFIX [--current-title TITLE]]
+#   bash guard.sh --label LABEL [--title-prefix PREFIX [--current-title TITLE]] [--rolling]
 #
 # Outputs:
 #   stdout                 === SCRIPT-TO-ISSUE GUARD === block (EXISTS=, MATCHED=, PREVIOUS=, IGNORED=)
@@ -54,9 +58,10 @@ set -uo pipefail
 LABEL=""
 TITLE_PREFIX=""
 CURRENT_TITLE=""
+ROLLING=false
 
 usage() {
-  echo "Usage: script-to-issue-guard.sh --label LABEL [--title-prefix PREFIX [--current-title TITLE]]" >&2
+  echo "Usage: script-to-issue-guard.sh --label LABEL [--title-prefix PREFIX [--current-title TITLE]] [--rolling]" >&2
 }
 
 # An unknown argument is REJECTED, never swallowed (#2057).
@@ -71,6 +76,7 @@ while [ $# -gt 0 ]; do
     --current-title)
       if [ $# -lt 2 ]; then usage; exit 2; fi
       CURRENT_TITLE="$2"; shift 2 ;;
+    --rolling) ROLLING=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *)
       echo "script-to-issue-guard.sh: unknown argument: $1" >&2
@@ -158,7 +164,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### script-to-issue duplicate guard"
     echo
-    if [ "$EXISTS" = true ]; then
+    if [ "$EXISTS" = true ] && [ "$ROLLING" = true ]; then
+      echo "The audit runs and updates the open report with $KEY: $(as_refs "$MATCHED")."
+    elif [ "$EXISTS" = true ]; then
       echo "Skipped: open issue(s) with $KEY already exist: $(as_refs "$MATCHED")."
       echo "Close them to let the next scheduled run file a new report."
     else
