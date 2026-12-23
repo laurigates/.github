@@ -28,11 +28,11 @@ name: Issue Labels (Reusable)
 #                                    or routing label, at most `max-issues` per
 #                                    run, oldest first.
 #
-# Every decision is git-plugin/scripts/issue-labels.py in
+# Every decision is plugins/git-plugin/scripts/issue-labels.py in
 # laurigates/claude-plugins, fetched at the commit pinned in `plugins-ref`. The
 # vocabulary (type labels, build: / area: / core: routing labels, needs: labels
 # and `blocked`) and who sets and clears each label are described in
-# git-plugin/skills/github-labels/SKILL.md there. The script's vocabulary
+# plugins/git-plugin/skills/github-labels/SKILL.md there. The script's vocabulary
 # defaults apply, except that a non-empty `type-labels` replaces its type-label
 # list (--type-labels) in every call: a repository that uses feedback-plugin
 # passes the default list plus positive-feedback, so an issue carrying only that
@@ -142,13 +142,13 @@ on:
         type: string
         default: '.github/issue-labels.json'
       plugins-ref:
-        description: 'laurigates/claude-plugins commit that provides git-plugin/scripts/issue-labels.py'
+        description: 'laurigates/claude-plugins commit that provides plugins/git-plugin/scripts/issue-labels.py'
         required: false
         type: string
         # A laurigates/claude-plugins commit. renovate.json proposes the head of
         # its main in a weekly "claude-plugins plugins-ref" PR (#109); before
         # merging one, re-read what the steps parse from issue-labels.py's output.
-        default: '353343060baf9feadf2274ec115cdc329d0c4be6'
+        default: '25d4e8d63998a9f165b5c8a3aa5abdc5ee93f0a9'
       dry-run:
         description: 'Print what would change and write nothing'
         required: false
@@ -228,7 +228,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -246,7 +246,7 @@ jobs:
           args=(provision --repo "$REPO" --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           # The script treats an absent taxonomy as an error. Here it means the
           # repository defines no build: or area: labels, which is allowed.
@@ -284,7 +284,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -305,7 +305,7 @@ jobs:
           case "${KIND:-}" in issue | pr) ;; *) echo "::error title=Issue labels::KIND must be issue or pr"; exit 1 ;; esac
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::the event carries no usable issue or PR number"; exit 1 ;; esac
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
             --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           exit "$rc"
@@ -399,7 +399,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -419,7 +419,7 @@ jobs:
           case "${KIND:-}" in issue | pr) ;; *) echo "::error title=Issue labels::KIND must be issue or pr"; exit 1 ;; esac
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue labels::the event carries no usable issue or PR number"; exit 1 ;; esac
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py classify --repo "$REPO" "--$KIND" "$NUMBER" \
             --taxonomy-path "$TAXONOMY_PATH" "${type_args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           exit "$rc"
@@ -474,7 +474,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -493,7 +493,7 @@ jobs:
           args=(unblock --repo "$REPO" --issue "$NUMBER" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           {
             echo "## Unblock"
@@ -522,7 +522,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -542,7 +542,7 @@ jobs:
           case "${TYPE_LABELS:-}" in '') type_args=() ;; *[!,[:space:]]*) type_args=(--type-labels "$TYPE_LABELS") ;; *) echo "::error title=Issue labels::type-labels names no label"; exit 1 ;; esac
           case "${MODE:-}" in audit | backfill) ;; *) echo "::error title=Issue labels::mode must be audit or backfill"; exit 1 ;; esac
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py audit --repo "$REPO" \
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py audit --repo "$REPO" \
             --needs-stale-days "$NEEDS_STALE_DAYS" "${type_args[@]}" --json >"$AUDIT" || rc=$?
           if [ "$rc" -ne 0 ]; then
             cat "$AUDIT"
@@ -751,7 +751,7 @@ jobs:
           args=(apply-audit --repo "$REPO" "${type_args[@]}")
           [ "${DRY_RUN:-}" = false ] || args+=(--dry-run)
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py "${args[@]}" >"$RESULT" || rc=$?
           cat "$RESULT"
           {
             echo "## Blocked labels"
@@ -782,7 +782,7 @@ jobs:
           # max-issues with labels to add, and apart from them the issues it
           # derives nothing for. It writes nothing.
           rc=0
-          python3 .issue-labels/git-plugin/scripts/issue-labels.py backfill --repo "$REPO" \
+          python3 .issue-labels/plugins/git-plugin/scripts/issue-labels.py backfill --repo "$REPO" \
             --taxonomy-path "$TAXONOMY_PATH" --max-issues "$MAX_ISSUES" "${type_args[@]}" --json >"$LISTING" </dev/null || rc=$?
           if [ "$rc" -ne 0 ]; then
             cat "$LISTING"

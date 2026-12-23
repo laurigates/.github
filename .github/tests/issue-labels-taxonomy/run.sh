@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks this repository's label taxonomy, .github/issue-labels.json, which
 # .github/workflows/issue-labels.yml hands to reusable-issue-labels.yml
-# (git-plugin/scripts/issue-labels.py in laurigates/claude-plugins).
+# (plugins/git-plugin/scripts/issue-labels.py in laurigates/claude-plugins).
 #
 # The script reads a glob or a scope that matches nothing as "no label", so a
 # stale entry routes nothing and reports nothing. Assertions:

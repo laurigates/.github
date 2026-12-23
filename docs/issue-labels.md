@@ -3,7 +3,7 @@
 What the labels on issues and pull requests in the laurigates repositories mean,
 who applies them, and how to add one. This page is the human-facing summary;
 the agent-facing reference with the full rules is the
-[`github-labels` skill](https://github.com/laurigates/claude-plugins/blob/main/git-plugin/skills/github-labels/SKILL.md)
+[`github-labels` skill](https://github.com/laurigates/claude-plugins/blob/main/plugins/git-plugin/skills/github-labels/SKILL.md)
 in `laurigates/claude-plugins`.
 
 ## The label families
@@ -112,7 +112,7 @@ Add an entry to `.github/issue-labels.json` in the repository: the label name,
 colour, description, and the paths and title scopes that select it. The next
 push to the default branch creates the label. To rename one, give the new entry
 a `renamed_from` field so existing issues keep it. The file format is in the
-[`github-labels` skill](https://github.com/laurigates/claude-plugins/blob/main/git-plugin/skills/github-labels/SKILL.md).
+[`github-labels` skill](https://github.com/laurigates/claude-plugins/blob/main/plugins/git-plugin/skills/github-labels/SKILL.md).
 
 A label that only one repository needs and that is not `build:` or `area:` can
 be created with `gh label create` in that repository.

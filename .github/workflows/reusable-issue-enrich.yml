@@ -108,13 +108,13 @@ on:
         type: string
         default: '.github/issue-labels.json'
       plugins-ref:
-        description: 'laurigates/claude-plugins commit that provides git-plugin/scripts/issue-labels.py'
+        description: 'laurigates/claude-plugins commit that provides plugins/git-plugin/scripts/issue-labels.py'
         required: false
         type: string
         # A laurigates/claude-plugins commit. renovate.json proposes the head of
         # its main in a weekly "claude-plugins plugins-ref" PR (#109); before
         # merging one, re-read what the steps parse from issue-labels.py's output.
-        default: '6a1fa8907f5ba77df4003c53de8cd7fa3ad78655'
+        default: '25d4e8d63998a9f165b5c8a3aa5abdc5ee93f0a9'
       dry-run:
         description: 'Print what would change and write nothing'
         required: false
@@ -264,7 +264,7 @@ jobs:
           repository: laurigates/claude-plugins
           ref: ${{ inputs.plugins-ref }}
           path: .issue-labels
-          sparse-checkout: git-plugin/scripts/issue-labels.py
+          sparse-checkout: plugins/git-plugin/scripts/issue-labels.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -354,7 +354,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${NUMBER:-}" in '' | *[!0-9]*) echo "::error title=Issue enrich::the event carries no usable issue number"; exit 1 ;; esac
-          script=.issue-labels/git-plugin/scripts/issue-labels.py
+          script=.issue-labels/plugins/git-plugin/scripts/issue-labels.py
 
           # apply <result file> <source>: add the result's `add` list, nothing else.
           apply() {

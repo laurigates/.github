@@ -24,7 +24,7 @@ Roughly: two or more clean, independent conventional commits rebase; a single
 commit, bot and release PRs, merge commits from syncing `main`, fixups and
 review churn, non-conventional subjects, and in-PR corrections squash. The
 ordered rule table is
-[`merge-strategies.md`](https://github.com/laurigates/claude-plugins/blob/main/git-plugin/skills/github-pr-title/merge-strategies.md)
+[`merge-strategies.md`](https://github.com/laurigates/claude-plugins/blob/main/plugins/git-plugin/skills/github-pr-title/merge-strategies.md)
 in `laurigates/claude-plugins`.
 
 GitHub's merge button defaults to the method you last used in that repo, so

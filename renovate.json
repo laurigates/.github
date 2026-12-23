@@ -21,7 +21,7 @@
     },
     {
       "customType": "regex",
-      "description": "The plugins-ref input defaults: the laurigates/claude-plugins commit whose git-plugin script reusable-merge-method.yml and reusable-issue-labels.yml run (#109). git-refs follows the head of main, so every claude-plugins commit is a candidate, not only changes to those scripts.",
+      "description": "The plugins-ref input defaults: the laurigates/claude-plugins commit whose plugins/git-plugin script reusable-merge-method.yml and reusable-issue-labels.yml run (#109). git-refs follows the head of main, so every claude-plugins commit is a candidate, not only changes to those scripts.",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": [
         "\\n[ \\t]+plugins-ref:[ \\t]*\\n(?:[ \\t]+(?:#|description:|required:|type:)[^\\n]*\\n)*[ \\t]+default:[ \\t]*[\"']?(?<currentDigest>[0-9a-f]{40})\\b"

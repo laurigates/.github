@@ -66,7 +66,7 @@ body() {
 body 'Edit the issue' "$work/edit.sh"
 body 'Apply labels' "$work/labels.sh"
 
-mkdir -p "$work/bin" "$work/ws/.issue-labels/git-plugin/scripts" "$work/stub"
+mkdir -p "$work/bin" "$work/ws/.issue-labels/plugins/git-plugin/scripts" "$work/stub"
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stub gh: logs each call and the JSON it is handed; answers the issue read.
@@ -85,7 +85,7 @@ esac
 exit 0
 EOF
 chmod +x "$work/bin/gh"
-cat >"$work/ws/.issue-labels/git-plugin/scripts/issue-labels.py" <<'EOF'
+cat >"$work/ws/.issue-labels/plugins/git-plugin/scripts/issue-labels.py" <<'EOF'
 import os, sys
 
 args = sys.argv[1:]
