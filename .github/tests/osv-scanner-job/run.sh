@@ -53,6 +53,9 @@ SCAN='Scan dependencies'
 # ------------------------------------------------------------------ wiring
 CASE=wiring
 ok; [ "$(yq '.jobs | has("osv-scanner")' "$WORKFLOW")" = true ] || { fail "no 'osv-scanner' job"; echo "FAIL: $NAME"; exit 1; }
+# The no-op inputs and secret of the removed Claude job are gone (#162).
+ok; [ "$(yq '.on.workflow_call | [(.inputs | keys | .[]), (.secrets // {} | keys | .[])] | join(",")' "$WORKFLOW")" = fail-on-high ] \
+  || fail "the workflow must declare only the input its job reads, fail-on-high, and no secret"
 ok; [ "$(yq '.jobs["osv-scanner"] | has("if")' "$WORKFLOW")" = false ] || fail "the osv-scanner job carries an if:"
 ok; [ "$(yq '.jobs["osv-scanner"].permissions.contents' "$WORKFLOW")" = read ] || fail "permissions must be contents: read"
 ok; [ "$(yq '.jobs["osv-scanner"].steps[0].with.persist-credentials' "$WORKFLOW")" = false ] || fail "checkout must set persist-credentials: false"

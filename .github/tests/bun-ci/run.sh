@@ -62,8 +62,7 @@ reusable-npm-publish.yml 1
 reusable-quality-async.yml 1
 reusable-quality-code-smell.yml 1
 reusable-quality-typescript.yml 1
-reusable-security-owasp.yml 1
-reusable-security-secrets.yml 1'
+reusable-security-owasp.yml 1'
 
 count_inputs_in_run() {
   yq '[.jobs[]?.steps[]? | select(has("run")) | select(.run | test("\$\{\{\s*inputs\."))] | length' "$1"

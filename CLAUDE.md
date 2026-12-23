@@ -64,9 +64,9 @@ The workflow catalog is [docs/workflows.md](docs/workflows.md). What each workfl
 | `workflow-merge-method.md` | `reusable-merge-method.yml` |
 | `workflow-issue-enrich.md` | `reusable-issue-enrich.yml` |
 | `workflow-changelog-review.md` | `reusable-changelog-review.yml` |
-| `workflow-analysis.md` | `reusable-security-{secrets,owasp}.yml`, `reusable-quality-{code-smell,typescript,async}.yml`, `reusable-a11y-{aria,wcag}.yml` |
+| `workflow-analysis.md` | `reusable-security-owasp.yml`, `reusable-quality-{code-smell,typescript,async}.yml`, `reusable-a11y-{aria,wcag}.yml` |
 | `workflow-analysis-ruff.md` | `reusable-quality-code-smell.yml`'s ruff step |
-| `workflow-gitleaks.md` | `reusable-security-secrets.yml`'s gitleaks job |
+| `workflow-gitleaks.md` | `reusable-security-secrets.yml` |
 | `workflow-opencode.md` | `reusable-opencode.yml`, `reusable-opencode-review.yml` |
 | `workflow-issue-labels.md` | `reusable-issue-labels.yml`, `.github/issue-labels.json` |
 | `workflow-security-deps.md` | `reusable-security-deps.yml` |

@@ -6,58 +6,11 @@ name: Dependency Security Audit (Reusable)
 # lockfile and manifest present.
 #
 # The Claude dependency analysis (the `audit` job) was removed in #94; the
-# osv-scanner job below is the whole workflow. The inputs it no longer reads
-# and CLAUDE_CODE_OAUTH_TOKEN stay declared, as no-ops: GitHub's workflow
-# syntax reference says that a caller passing an input or a secret the called
-# workflow does not specify "results in an error".
+# osv-scanner job below is the whole workflow, and #162 removed the inputs and
+# the secret only that job read.
 on:
   workflow_call:
     inputs:
-      package-manager:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94); osv-scanner reads every lockfile it recognises'
-        required: false
-        type: string
-        default: 'npm'
-      max-turns:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: number
-        default: 50
-      model:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: string
-        default: ''
-      effort:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: string
-        default: 'low'
-      allowed-bots:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94); osv-scanner runs for every actor'
-        required: false
-        type: string
-        default: '*'
-      use-sticky-comment:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: boolean
-        default: true
-      max-budget-usd:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: number
-        default: 5
-      timeout-minutes:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94); the osv-scanner job has its own 10-minute timeout'
-        required: false
-        type: number
-        default: 30
-      max-diff-lines:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
-        type: number
-        default: 3000
       fail-on-high:
         description: 'Fail the workflow if osv-scanner reports an advisory group at CVSS 7.0 or higher'
         required: false
@@ -70,10 +23,6 @@ on:
       critical:
         description: 'Advisory groups at CVSS 7.0 or higher; empty when nothing was audited'
         value: ${{ jobs.osv-scanner.outputs.critical }}
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN:
-        description: 'Deprecated, ignored since the Claude analysis was removed (#94)'
-        required: false
 
 permissions:
   contents: read

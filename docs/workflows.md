@@ -51,13 +51,13 @@ without having called anything.
 
 | Workflow | Description |
 |----------|-------------|
-| `reusable-security-secrets.yml` | Detect leaked secrets and credentials |
 | `reusable-security-owasp.yml` | OWASP Top 10 static analysis |
 
 ### Security (no model)
 
 | Workflow | Description |
 |----------|-------------|
+| `reusable-security-secrets.yml` | Secret scan with gitleaks over the commits a change adds; fails on a finding. Needs no secret |
 | `reusable-security-deps.yml` | Dependency vulnerability audit with osv-scanner: each advisory group and its CVSS score in the job summary and as annotations; outputs `vulnerabilities` and `critical` (CVSS 7.0 or higher); `fail-on-high` fails the run on a critical one. Needs no secret |
 
 ### Quality (Claude-powered)
@@ -87,7 +87,7 @@ on:
 
 ### Bot gate before the runner (analysis workflows)
 
-The seven Claude analysis workflows (security, quality, accessibility) skip a run in the job `if:`, so no runner starts and no minute is billed, when the actor or the PR author is a bot (`[bot]` login) that `allowed-bots` does not list. This applies while `allowed-bots` is its default; with any other value the `Check actor is allowed` step makes the same decision after the runner starts, as before. A skipped job reports as skipped, which satisfies a required status check.
+The six Claude analysis workflows (security, quality, accessibility) skip a run in the job `if:`, so no runner starts and no minute is billed, when the actor or the PR author is a bot (`[bot]` login) that `allowed-bots` does not list. This applies while `allowed-bots` is its default; with any other value the `Check actor is allowed` step makes the same decision after the runner starts, as before. A skipped job reports as skipped, which satisfies a required status check.
 
 ### Runner and smoke test (container)
 
