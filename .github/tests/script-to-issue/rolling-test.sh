@@ -89,23 +89,16 @@ run --matched 12 --bogus
 assert "E unknown argument exits 2" "$(is_rc 2)"
 
 action="$action_dir/action.yml"
-if ! python3 -c 'import yaml' 2>/dev/null; then
-  echo "FAIL: python3 yaml module missing; F asserts nothing without it" >&2
-  exit 1
-fi
-wiring="$(python3 - "$action" <<'PY'
-import sys, yaml
-steps = {s["name"]: s for s in yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["runs"]["steps"]}
-print("RUN", " ".join(steps["Run the audit script"]["if"].split()))
-print("ROLL", " ".join(steps["Update the rolling report"]["if"].split()))
-print("CREATE", " ".join(steps["Create the issue"]["if"].split()))
-print("CALL", steps["Update the rolling report"]["run"].replace("\n", " "))
-PY
-)"
+# step <name> <if|run>: one field of a composite step, on one line.
+step() { NAME="$1" yq "[.runs.steps[] | select(.name == strenv(NAME))][0].$2" "$action" | tr -s ' \n' ' '; }
+wiring="RUN $(step 'Run the audit script' if)
+ROLL $(step 'Update the rolling report' if)
+CREATE $(step 'Create the issue' if)
+CALL $(step 'Update the rolling report' run)"
 assert "F the audit also runs while a report is open" \
-  "$(contains "$wiring" "^RUN .*exists == 'false' || inputs.rolling == 'true')\$")"
+  "$(contains "$wiring" "^RUN .*exists == 'false' || inputs.rolling == 'true') *\$")"
 assert "F rolling.sh runs only on an open report" \
-  "$(contains "$wiring" "^ROLL inputs.rolling == 'true' && steps.guard.outputs.exists == 'true'\$")"
+  "$(contains "$wiring" "^ROLL inputs.rolling == 'true' && steps.guard.outputs.exists == 'true' *\$")"
 assert "F a second report is never filed" "$(contains "$wiring" "^CREATE .*exists == 'false'")"
 assert "F rolling.sh is called from the action's own directory" \
   "$(contains "$wiring" '^CALL .*"$ACTION_PATH/rolling.sh"')"
