@@ -127,6 +127,7 @@ permissions:
 jobs:
   build:
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
     outputs:
       pre-release-tag: ${{ steps.tag.outputs.pre-release-tag }}
       version: ${{ steps.version.outputs.version }}

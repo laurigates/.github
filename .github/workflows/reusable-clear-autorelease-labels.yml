@@ -42,6 +42,7 @@ jobs:
   clear-labels:
     # ubuntu-slim: pure `gh` API calls, no checkout, no toolchain.
     runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - name: Strip label from closed PRs
         env:

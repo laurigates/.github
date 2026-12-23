@@ -179,6 +179,7 @@ permissions:
 jobs:
   release:
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}

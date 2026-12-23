@@ -20,6 +20,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # GITHUB_TOKEN cannot open a PR in a repo where "Allow GitHub Actions to
       # create and approve pull requests" is off (GitHub's default), and a PR it

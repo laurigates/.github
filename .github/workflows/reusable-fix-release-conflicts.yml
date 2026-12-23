@@ -56,6 +56,7 @@ jobs:
   fix-conflicts:
     # ubuntu-slim: pure `gh` API calls, no checkout, no toolchain.
     runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
       - name: Generate GitHub App token
         id: app-token
