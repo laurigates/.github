@@ -7,14 +7,16 @@
  * a commit, the commit is logged at debug level and skipped: a feat/fix PR
  * merges green and cuts no release.
  *
- * Mirrors release-please 17.3.0 (the version googleapis/release-please-action
- * v4.4.1 bundles), src/commit.ts:
+ * Mirrors release-please 17.13.1 (the version googleapis/release-please-action
+ * v5.0.4 bundles), src/commit.ts:
  * - preprocessCommitMessage: a BEGIN_COMMIT_OVERRIDE ... END_COMMIT_OVERRIDE
  *   section of the PR body replaces the commit message.
  * - splitMessages: BEGIN_NESTED_COMMIT blocks and blank-line-separated
  *   conventional paragraphs become separate messages.
  * - parseCommits: parser.parser() from @conventional-commits/parser 0.4.1 on
- *   each message. That call is the only step that throws.
+ *   each message. When it throws, release-please indents the body lines that
+ *   open a scope they do not close (sanitizeBodyScopes) and parses once more;
+ *   only a second throw drops the commit.
  *
  * The squash commit is not the PR body verbatim. GitHub hard-wraps each body
  * line longer than 72 characters (code points, so an emoji counts once) into
@@ -24,7 +26,7 @@
  * prose. About 300 real squash commits were checked against this model and
  * matched it byte for byte, apart from the Co-authored-by trailers GitHub
  * appends. The wrap is what puts a mid-sentence call such as `name(` at a line
- * start, where the parser reads the line as a footer and throws.
+ * start, which the parser reads as a footer; the retry above forgives that.
  *
  * The parser stops at its first error, so a title it rejects (line 1) would
  * hide every error in the description. When the title does not parse alone,
@@ -159,6 +161,33 @@ export function locate(message, part, error) {
   return { error, line, column: Number(at[2]), text: message.split(NEWLINE)[line - 1] ?? null }
 }
 
+// release-please's UNTERMINATED_SCOPE_LINE_REGEX, copied.
+const UNTERMINATED_SCOPE_LINE = /^[^\s:!()]+\([^()\r\n]*(?:\(|\r?$)/
+
+/**
+ * release-please's sanitizeBodyScopes: indent each body line that would open
+ * a footer scope without closing it. The first line is never changed.
+ * @param {string} message
+ * @returns {string}
+ */
+export function sanitizeBodyScopes(message) {
+  return message
+    .split('\n')
+    .map((line, i) => (i > 0 && UNTERMINATED_SCOPE_LINE.test(line) ? ` ${line}` : line))
+    .join('\n')
+}
+
+/** release-please's parse: as written, then once more with the scopes sanitized. */
+function parse(message) {
+  try {
+    return parser(message)
+  } catch (err) {
+    const sanitized = sanitizeBodyScopes(message)
+    if (sanitized === message) throw err
+    return parser(sanitized)
+  }
+}
+
 /**
  * Parse errors release-please would hit on a message, one per split message.
  * @param {string} message
@@ -168,7 +197,7 @@ export function parseErrors(message) {
   const errors = []
   for (const part of splitMessages(message)) {
     try {
-      parser(part)
+      parse(part)
     } catch (err) {
       errors.push(locate(message, part, String(err?.message ?? err)))
     }
@@ -207,11 +236,10 @@ const annotation = (text) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').rep
 
 const HELP = [
   'release-please would skip this commit, so a feat/fix/perf change would cut no release.',
-  'The usual cause is a line whose first word runs into "(" that does not close on the same',
-  'line, or that opens a second "(" first, such as `name(` or `a.push(b(c))`. GitHub wraps',
-  `the description at ${WRAP_WIDTH} columns when it builds the squash commit, so the line may`,
-  'start mid-sentence in the description as written. Reword that sentence, or add a',
-  'BEGIN_COMMIT_OVERRIDE ... END_COMMIT_OVERRIDE section with the commit message to use.',
+  'The usual cause is a BEGIN_NESTED_COMMIT block, or an override section, whose first line is',
+  'not in the `type(scope): subject` form. release-please matches the markers as plain text, so a',
+  'mention in prose counts. Fix that line, or add a BEGIN_COMMIT_OVERRIDE ...',
+  'END_COMMIT_OVERRIDE section with the commit message to use.',
   'Line 1 is the PR title.',
 ]
 
@@ -278,7 +306,7 @@ function main() {
     console.log(`\n${note}`)
     summary.push(note, '')
   }
-  // The wrap advice is about the description; a title error gets its own.
+  // HELP is about the description; a title error gets its own.
   const help = [...(errors.length > 0 ? HELP : []), ...(reported.length > errors.length ? TITLE_HELP : [])]
   console.log(['', ...help].join('\n'))
   summary.push(help.join('\n'), '')

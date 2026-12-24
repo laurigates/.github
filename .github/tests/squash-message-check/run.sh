@@ -37,10 +37,10 @@ INSTALL_STEP="Install release-please's commit parser"
 PARSE_STEP="Parse the squash commit message"
 VALIDATE_STEP="Validate squash-message-check"
 READ_STEP="Read the current PR title and body"
-# release-please-action v4.4.1 resolves release-please 17.3.0, which bundles
+# release-please-action v5.0.4 resolves release-please 17.13.1, which bundles
 # @conventional-commits/parser 0.4.1. Bump the three together.
 EXPECTED_PARSER=0.4.1
-EXPECTED_RP_ACTION=v4.4.1
+EXPECTED_RP_ACTION=v5.0.4
 SENTINEL=STUB-GH-5a9e17
 
 fatal() { echo "FAIL: $NAME: $*"; exit 1; }
@@ -127,33 +127,46 @@ run_parse() {
 }
 
 TITLE='feat(api): add table export'
-# Parses as written; GitHub's wrap puts `renderTable(rows, ...` at a line
-# start with its parenthesis still open, and the parser reads that line as a
-# footer and throws.
+# GitHub's wrap puts `renderTable(rows, ...` at a line start with its
+# parenthesis still open. The parser reads that line as a footer and throws;
+# release-please 17.13.1 then indents it and parses again, so it is no error.
 CALL_BODY="The export path now calls the shared helper, so the rendered output of renderTable(rows, { wide: true, sticky: false, header: true, footer: true, totals: true }) stays stable between runs."
-CALL_LINE=4
-CALL_TEXT='renderTable(rows, { wide: true, sticky: false, header: true, footer:'
+# What still drops a commit: a nested commit without a conventional header.
+NEST_BODY=$'Adds the export.\n\nBEGIN_NESTED_COMMIT\nTidy the table code\nEND_NESTED_COMMIT'
+NEST_LINE=6
+NEST_TEXT='Tidy the table code'
 FENCE_BODY=$'Example:\n\n```\n'"$CALL_BODY"$'\n```'
 CLEAN_BODY='Adds a CSV export to the table view. The export uses the same column order as the screen.'
 INDENT_BODY=$'- first item\n    - a nested list item that is long enough to wrap past seventy-two columns for sure'
 INDENT_WRAPPED=$'- first item\n- a nested list item that is long enough to wrap past seventy-two\ncolumns for sure'
 
-CASE=wrapped-call-error
+CASE=wrapped-call
 run_parse error "$TITLE" "$CALL_BODY"
+expect "$rc" 0 "a wrapped call is forgiven, as release-please does"
+hasnt "$out" "::error::" "no error annotation"
+
+# The forgiving retry must not hide an error elsewhere in the description.
+CASE=wrapped-call-and-nested-header
+run_parse error "$TITLE" "$CALL_BODY"$'\n\n'"$NEST_BODY"
+expect "$rc" 1 "exit code"
+has "$out" ": $NEST_TEXT" "the nested header is reported"
+
+CASE=nested-header-error
+run_parse error "$TITLE" "$NEST_BODY"
 expect "$rc" 1 "exit code in error mode"
 has "$out" "::error::" "error annotation"
-has "$out" "line $CALL_LINE" "reported line number"
-has "$out" "Line $CALL_LINE: $CALL_TEXT" "reported line text"
+has "$out" "line $NEST_LINE" "reported line number"
+has "$out" "Line $NEST_LINE: $NEST_TEXT" "reported line text"
 hasnt "$out" "::warning::" "no warning annotation in error mode"
-has "$summary" "line $CALL_LINE" "job summary names the line"
-has "$summary" "$CALL_TEXT" "job summary quotes the line"
+has "$summary" "line $NEST_LINE" "job summary names the line"
+has "$summary" "$NEST_TEXT" "job summary quotes the line"
 
-CASE=wrapped-call-warn
-run_parse warn "$TITLE" "$CALL_BODY"
+CASE=nested-header-warn
+run_parse warn "$TITLE" "$NEST_BODY"
 expect "$rc" 0 "exit code in warn mode"
 has "$out" "::warning::" "warning annotation"
 hasnt "$out" "::error::" "no error annotation in warn mode"
-has "$out" "Line $CALL_LINE: $CALL_TEXT" "reported line text"
+has "$out" "Line $NEST_LINE: $NEST_TEXT" "reported line text"
 
 CASE=fenced
 run_parse error "$TITLE" "$FENCE_BODY"
@@ -173,25 +186,25 @@ expect "$rc" 0 "indented body exit code"
 # A title the fixer cannot repair. The parser stops at its first error,
 # so parsing the real message would report line 1 and never reach the body.
 BAD_TITLE='Dashboard tweaks'
-WRAP_HELP='GitHub wraps'
+BODY_HELP='BEGIN_NESTED_COMMIT block'
 TITLE_HELP='conventional commit header'
 
 CASE=bad-title-body-error-reported
-run_parse error "$BAD_TITLE" "$CALL_BODY" true
+run_parse error "$BAD_TITLE" "$NEST_BODY" true
 expect "$rc" 1 "the body error still fails the job"
-has "$out" "Line $CALL_LINE: $CALL_TEXT" "the body error is reported behind a bad title"
+has "$out" "Line $NEST_LINE: $NEST_TEXT" "the body error is reported behind a bad title"
 hasnt "$out" "at line 1:" "the reported title is not a second error"
 has "$out" "::notice::" "notice that the title does not parse"
-has "$out" "$WRAP_HELP" "wrap advice for the body error"
+has "$out" "$BODY_HELP" "description advice for the body error"
 hasnt "$out" "$TITLE_HELP" "no title advice when the title is reported elsewhere"
-has "$summary" "$CALL_TEXT" "job summary quotes the body line"
+has "$summary" "$NEST_TEXT" "job summary quotes the body line"
 
 CASE=bad-title-clean-reported
 run_parse error "$BAD_TITLE" "$CLEAN_BODY" true
 expect "$rc" 0 "a reported title and a clean body pass"
 hasnt "$out" "::error::" "no error annotation"
 has "$out" "::notice::" "notice that the title does not parse"
-hasnt "$out" "$WRAP_HELP" "no wrap advice for a clean body"
+hasnt "$out" "$BODY_HELP" "no description advice for a clean body"
 has "$summary" "placeholder title" "job summary says the body was parsed under a placeholder title"
 
 CASE=bad-title-clean-unreported
@@ -199,44 +212,56 @@ run_parse error "$BAD_TITLE" "$CLEAN_BODY"
 expect "$rc" 1 "an unreported bad title fails here"
 has "$out" "at line 1:" "the title error"
 has "$out" "$TITLE_HELP" "title advice"
-hasnt "$out" "$WRAP_HELP" "no wrap advice when only the title fails"
+hasnt "$out" "$BODY_HELP" "no description advice when only the title fails"
 
 CASE=bad-title-body-error-unreported
-run_parse error "$BAD_TITLE" "$CALL_BODY"
+run_parse error "$BAD_TITLE" "$NEST_BODY"
 expect "$rc" 1 "exit code"
 has "$out" "at line 1:" "the title error"
-has "$out" "Line $CALL_LINE: $CALL_TEXT" "and the body error, in one run"
+has "$out" "Line $NEST_LINE: $NEST_TEXT" "and the body error, in one run"
 
 CASE=bad-title-body-error-warn
-run_parse warn "$BAD_TITLE" "$CALL_BODY" true
+run_parse warn "$BAD_TITLE" "$NEST_BODY" true
 expect "$rc" 0 "warn mode exit code"
 has "$out" "::warning::" "the body error is a warning"
-has "$out" "Line $CALL_LINE: $CALL_TEXT" "body line"
+has "$out" "Line $NEST_LINE: $NEST_TEXT" "body line"
 
 CASE=bogus-mode
 run_parse bogus "$TITLE" "$CLEAN_BODY"
 [ "$rc" -ne 0 ] && ok || bad "check.mjs accepted MODE=bogus"
 
-# The exported pure functions: the wrap model, and that the wrap (not the
-# description as written) is what breaks the call fixture.
+# The exported pure functions: the wrap model, and that the wrap breaks the
+# call fixture for the bare parser, so its passing above is the retry's doing.
 CASE=pure-functions
 probe="$work/probe.mjs"
 cat >"$probe" <<'JS'
+import { createRequire } from 'node:module'
 const m = await import(process.env.CHECK_MJS)
 const [, , fn] = process.argv
 const pr = { title: process.env.T, number: 12, body: process.env.B }
 if (fn === 'wrap') process.stdout.write(m.wrapBody(process.env.B))
 if (fn === 'raw') process.stdout.write(JSON.stringify(m.parseErrors(`${pr.title} (#12)\n\n${pr.body}`)))
 if (fn === 'squash') process.stdout.write(JSON.stringify(m.parseErrors(m.buildSquashMessage(pr))))
+if (fn === 'bare') {
+  const { parser } = createRequire(process.env.CHECK_MJS)('@conventional-commits/parser')
+  try {
+    parser(m.buildSquashMessage(pr))
+    process.stdout.write('parsed')
+  } catch (err) {
+    process.stdout.write(err.message)
+  }
+}
 JS
 pure() { CHECK_MJS="$check_mjs" T="$TITLE" B="$2" node "$probe" "$1"; }
 expect "$(pure wrap "$INDENT_BODY")" "$INDENT_WRAPPED" "wrapBody drops the indentation of a wrapped line"
 expect "$(pure wrap "$FENCE_BODY")" "$FENCE_BODY" "wrapBody leaves a column-0 fenced block alone"
 expect "$(pure raw "$CALL_BODY")" "[]" "the call fixture parses as written"
-squash=$(pure squash "$CALL_BODY")
-expect "$(jq -r 'length' <<<"$squash")" 1 "the wrapped call fixture has one parse error"
-expect "$(jq -r '.[0].line' <<<"$squash")" "$CALL_LINE" "parseErrors line"
-expect "$(jq -r '.[0].text' <<<"$squash")" "$CALL_TEXT" "parseErrors text"
+has "$(pure bare "$CALL_BODY")" "at 4:" "the bare parser throws on the wrapped call"
+expect "$(pure squash "$CALL_BODY")" "[]" "the wrapped call fixture parses on the retry"
+squash=$(pure squash "$NEST_BODY")
+expect "$(jq -r 'length' <<<"$squash")" 1 "the nested header fixture has one parse error"
+expect "$(jq -r '.[0].line' <<<"$squash")" "$NEST_LINE" "parseErrors line"
+expect "$(jq -r '.[0].text' <<<"$squash")" "$NEST_TEXT" "parseErrors text"
 
 # ------------------------------------------------------------ workflow job
 CASE=input

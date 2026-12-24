@@ -39,8 +39,8 @@ runs:
     - name: Install release-please's commit parser
       shell: bash
       env:
-        # The version googleapis/release-please-action bundles: v4.4.1 resolves
-        # release-please 17.3.0, which depends on @conventional-commits/parser
+        # The version googleapis/release-please-action bundles: v5.0.4 resolves
+        # release-please 17.13.1, which depends on @conventional-commits/parser
         # 0.4.1. Bump this together with the release-please-action pin in
         # .github/workflows/reusable-release-please.yml; the
         # squash-message-check test fails when the two disagree.
