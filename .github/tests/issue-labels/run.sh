@@ -163,7 +163,7 @@ for jid, job in jobs.items():
             isinstance(top, dict) and LEVEL.get(level, 9) <= LEVEL.get(top.get(scope)),
             f"job {jid}: asks for {scope}: {level}, more than the caller grant; it would fail at startup",
         )
-    check(job.get("runs-on") == "ubuntu-slim", f"job {jid}: runs-on is {job.get('runs-on')!r}")
+    check(job.get("runs-on") == "${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}", f"job {jid}: runs-on is {job.get('runs-on')!r}")
     check(job.get("timeout-minutes") is not None, f"job {jid}: no timeout-minutes")
     group = str((job.get("concurrency") or {}).get("group", ""))
     check(group.startswith("issue-labels-"), f"job {jid}: concurrency group {group!r} lacks the issue-labels- prefix")

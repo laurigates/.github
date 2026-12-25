@@ -110,7 +110,7 @@ jobs:
         (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
         (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
       )
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       # On a PR (a comment on one, or a review), skips green, before checkout

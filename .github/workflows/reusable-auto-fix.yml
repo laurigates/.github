@@ -203,7 +203,7 @@ jobs:
       !endsWith(github.actor, '[bot]')
       || inputs.allowed_bots == '*'
       || contains(format(',{0},', inputs.allowed_bots), format(',{0},', github.actor))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       # Skips green, before the App token and before checkout, a failure on a

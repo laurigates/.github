@@ -213,7 +213,7 @@ jobs:
       github.event_name == 'push' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     # ubuntu-slim: one stdlib python3 script plus `gh` API calls, in every job.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -269,7 +269,7 @@ jobs:
       github.event_name == 'issues' &&
       (github.event.action == 'opened' || github.event.action == 'reopened' ||
       (github.event.action == 'edited' && github.event.sender.type != 'Bot'))
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -350,7 +350,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -457,7 +457,7 @@ jobs:
   unblock:
     name: Unblock dependents of the closed issue
     if: github.event_name == 'issues' && github.event.action == 'closed'
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -507,7 +507,7 @@ jobs:
   sweep:
     name: Audit or backfill open issues
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 20
     permissions:
       contents: read

@@ -222,6 +222,7 @@
         ".github/issue-labels.json",
         ".github/tests/run.sh",
         ".github/tests/README.md",
+        ".github/tests/runner-choice/**",
         ".github/tests/runner/**",
         ".github/tests/workflow-contract/**",
         ".github/tests/tool-pins/**",

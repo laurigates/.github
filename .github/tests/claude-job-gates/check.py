@@ -79,7 +79,7 @@ def check_review(tmp):
     d = defaults(wf)
     job = wf["jobs"]["review"]
     check(d.get("runner") == "ubuntu-slim", case, f"runner default is {d.get('runner')!r}, expected 'ubuntu-slim'")
-    check(job.get("runs-on") == "${{ inputs.runner }}", case, f"runs-on is {job.get('runs-on')!r}, expected '${{{{ inputs.runner }}}}'")
+    check(job.get("runs-on") == "${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}", case, f"runs-on is {job.get('runs-on')!r}, expected '${{{{ vars.SELF_HOSTED_RUNNER || inputs.runner }}}}'")
 
     case = "claude-review/skip_authors default"
     sa = d.get("skip_authors") or ""

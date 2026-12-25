@@ -103,7 +103,7 @@ permissions:
 
 jobs:
   review:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # A newer push to the same PR cancels the running review. The increment a
     # cancelled run would have covered is not lost: `Select the diff to

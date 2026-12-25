@@ -277,7 +277,7 @@ has "$job_if" "inputs.squash-message-check != 'off'" "job if"
 # Without a status function, `needs` implies success(), so a title the
 # fixer cannot repair skips the body check instead of reporting it.
 has "$job_if" "!cancelled()" "job if runs the check when fix-pr-title fails"
-expect "$(yq -r ".jobs[\"$JOB\"].runs-on" "$WORKFLOW")" ubuntu-slim "runs-on"
+expect "$(yq -r ".jobs[\"$JOB\"].runs-on" "$WORKFLOW")" "\${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}" "runs-on"
 uses=$(yq -r ".jobs[\"$JOB\"].steps[] | select(has(\"uses\")) | .uses" "$WORKFLOW")
 expect "$uses" "laurigates/.github/.github/actions/squash-message-check@main" "fully qualified uses"
 for k in title body number mode; do
