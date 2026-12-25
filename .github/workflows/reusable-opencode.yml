@@ -82,7 +82,7 @@ jobs:
     if: |
       github.event.sender.type != 'Bot' &&
       (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode'))
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: Check mention is a whole token

@@ -156,7 +156,7 @@ jobs:
       (!inputs.skip_release_please || !startsWith(github.head_ref, 'release-please--')) &&
       (!inputs.skip_bots || github.actor != 'github-actions[bot]') &&
       (github.event.pull_request.user.login == '' || !contains(format(',{0},', inputs.skip_authors), format(',{0},', github.event.pull_request.user.login)))
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       # Skips green, before checkout and before Claude, a PR whose author is

@@ -143,7 +143,7 @@ permissions:
 jobs:
   bun-ci:
     name: Install, test, build
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     concurrency:
       group: bun-ci-${{ github.workflow }}-${{ inputs.working-directory }}-${{ github.event.pull_request.number || github.ref }}

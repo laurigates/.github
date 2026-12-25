@@ -139,7 +139,7 @@ jobs:
   check-changelog:
     # ubuntu-slim: pure bash gate (curl/grep/jq/gh). The `claude-triage` job
     # below stays on ubuntu-latest.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     outputs:
       has_updates: ${{ steps.compare.outputs.has_updates }}
@@ -474,7 +474,7 @@ jobs:
   claude-triage:
     needs: check-changelog
     if: needs.check-changelog.outputs.has_updates == 'true' && needs.check-changelog.outputs.should_skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

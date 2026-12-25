@@ -91,7 +91,7 @@ jobs:
     if: >-
       inputs.skip-on-release-commit != true ||
       !startsWith(github.event.head_commit.message, 'chore(main): release')
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}

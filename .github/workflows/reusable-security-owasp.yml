@@ -93,7 +93,7 @@ jobs:
     # the input's default (the claude-job-gates test fails otherwise).
     if: >-
       (inputs.allowed-bots != 'claude[bot],claude,github-actions[bot]' || ((!endsWith(github.actor, '[bot]') || contains(format(',{0},', inputs.allowed-bots), format(',{0},', github.actor))) && (!endsWith(github.event.pull_request.user.login, '[bot]') || contains(format(',{0},', inputs.allowed-bots), format(',{0},', github.event.pull_request.user.login)))))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
       issue-count: ${{ steps.publish.outputs.count_total_issues }}

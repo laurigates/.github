@@ -85,7 +85,7 @@ jobs:
       group: merge-method-${{ github.repository }}-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     # ubuntu-slim: one stdlib python3 script plus `gh` API calls.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     steps:
       - name: Fetch the decision script

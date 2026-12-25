@@ -80,7 +80,7 @@ jobs:
   fix-pr-title:
     name: Fix PR title
     # ubuntu-slim: github-script only — no checkout, no toolchain.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 10
     steps:
       - name: Auto-fix PR title to conventional commits format
@@ -360,7 +360,7 @@ jobs:
     # failing a second time here.
     if: ${{ !cancelled() && inputs.squash-message-check != 'off' }}
     # ubuntu-slim: gh, an npm install of one package and a Node script.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     steps:
       # Anything but warn|error is a hard error, so a typo such as `true` or
@@ -411,7 +411,7 @@ jobs:
     name: No closing keywords in commits
     if: ${{ inputs.closing-keyword-check != 'off' }}
     # ubuntu-slim: gh and jq only.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     steps:
       # Anything but warn|error is a hard error, so a typo cannot silently

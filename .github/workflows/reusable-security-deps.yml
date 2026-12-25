@@ -34,7 +34,7 @@ jobs:
   # advisory with its CVSS score. On a pull_request it runs only when a
   # lockfile changed, and it fails only when fail-on-high is set.
   osv-scanner:
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 10
     permissions:
       contents: read
