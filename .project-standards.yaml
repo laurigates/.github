@@ -4,7 +4,7 @@ standards_version: "2025.1"
 # Reusable GitHub Actions workflow library; none of the manifest's
 # infrastructure/frontend/python types apply, so only TYPES=all components ran.
 project_type: "github-actions-library"
-last_configured: "2026-10-26"
+last_configured: "2026-12-24"
 
 components:
   workflows: "2025.1"
@@ -12,6 +12,7 @@ components:
   linting: "2025.1"
   security: "2025.1"
   gitignore: "2025.1"
+  gitattributes: "2025.1"
   editor: "2025.1"
   mcp: "2025.1"
   claude-plugins: "2025.1"
