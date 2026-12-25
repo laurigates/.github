@@ -56,7 +56,7 @@ out_of() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
 
 steps='.jobs.review.steps'
 body() { ID="$1" yq "${steps}[] | select(.id == strenv(ID)) | .run // \"\"" "$WF" > "$work/$1.sh"; [ -s "$work/$1.sh" ] || fail "no run: body for step id '$1'"; }
-for id in gate model diff install tools review publish; do CASE="extract/$id"; ok; body "$id"; done
+for id in gate model diff quota install tools review publish; do CASE="extract/$id"; ok; body "$id"; done
 
 # ------------------------------------------------------------------ stubs
 bin="$work/bin"
@@ -66,6 +66,7 @@ cat > "$bin/gh" <<'STUB'
 printf 'STUB-GH %s\n' "$*" >> "$STUB_DIR/gh.log"
 case "$*" in
   "api --paginate repos/"*"/pulls/"*"/files?per_page=100") cat "$FX_FILES" ;;
+  "api --paginate repos/"*"/issues/"*"/comments?per_page=100") if [ -n "${FX_COMMENTS:-}" ]; then cat "$FX_COMMENTS"; else exit 1; fi ;;
   "api --paginate repos/"*"/pulls/"*"/reviews?per_page=100") if [ -n "${FX_REVIEWS:-}" ]; then cat "$FX_REVIEWS"; else echo '[]'; fi ;;
   "api repos/"*"/compare/"*)
     if [ -n "${FX_COMPARE:-}" ]; then cat "$FX_COMPARE"; else echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;
@@ -84,9 +85,9 @@ STUB
 cat > "$bin/curl" <<'STUB'
 #!/usr/bin/env bash
 printf 'STUB-CURL %s\n' "$*" >> "$STUB_DIR/curl.log"
-o="" w="" k=""
+o="" w="" k="" d=""
 while [ "$#" -gt 0 ]; do
-  case "$1" in -o) o="$2"; shift ;; -w) w=1; shift ;; -K) k="$2"; shift ;; esac
+  case "$1" in -o) o="$2"; shift ;; -w) w=1; shift ;; -K) k="$2"; shift ;; -D) d="$2"; shift ;; esac
   shift
 done
 [ "$k" = - ] && cat > "$STUB_DIR/curl-config"
@@ -94,6 +95,7 @@ done
 # FX_DOWNLOAD is the release tarball for the install step, FX_MODELS the
 # model list for the model step.
 [ -n "$o" ] && cp "${FX_DOWNLOAD:-$FX_MODELS}" "$o"
+[ -n "$d" ] && printf 'HTTP/2 %s\r\n%s' "${CURL_CODE:-200}" "${CURL_RETRY:+retry-after: $CURL_RETRY$'\r\n'}" > "$d"
 [ -n "$w" ] && printf '%s' "${CURL_CODE:-200}"
 exit 0
 STUB
@@ -230,6 +232,33 @@ CASE=model/401; CODE=401 model; rc 1; error "OpenCode rejected OPENCODE_API_KEY 
 CASE=model/500; CODE=500 model; rc 1; error "HTTP 500 from"
 CASE=model/unreachable; CFAIL=1 model; rc 1; error "could not reach"
 CASE=model/not-a-list; printf '<html>' > "$work/bad-models"; MODELS="$work/bad-models" model; rc 1; error "returned no model list"
+
+# ------------------------------------------------------------------ quota
+# quota-429.json is the answer OpenCode gave on 2026-12-25.
+quota() { run_step quota OPENCODE_API_KEY=test-key-123 MODEL="${MODEL_IN:-opencode/deepseek-v4.1-flash-free}" \
+  CHAT_URL=https://opencode.ai/inference/v1/chat/completions FX_MODELS="${ANSWER:-$FIX/quota-429.json}" \
+  CURL_CODE="${CODE:-200}" CURL_FAIL="${CFAIL:-}" CURL_RETRY="${RETRY:-}" \
+  GH_TOKEN=t REPO=laurigates/example PR=7 HEAD_SHA=1111111111111111111111111111111111111111 FX_COMMENTS="${COMMENTS:-}"; }
+used_up() { has "$run/stdout" "::error title=OpenCode quota used up::" "quota annotation"; has "$run/stdout" "nothing was reviewed" "quota text"; }
+CASE=quota/used-up; CODE=429 RETRY=3621 quota; rc 1; used_up
+has "$run/stdout" "(retry in 61 minutes)" "the wait in minutes"
+has "$run/stub/curl.log" '"model":"deepseek-v4.1-flash-free","max_tokens":1' "a one-token request to the model"
+has "$run/stub/curl-config" 'header = "Authorization: Bearer test-key-123"' "key sent as a header on stdin"
+hasnt "$run/stub/curl.log" "test-key-123" "the key in curl's arguments"
+CASE=quota/no-retry-after; CODE=429 quota; rc 1; used_up; hasnt "$run/stdout" "retry in" "a wait nobody stated"
+printf '{"choices":[]}' > "$work/quota-ok.json"; printf '{"error":{"type":"RateLimitError"}}' > "$work/quota-rate.json"
+# A review of this head by someone with write access stands in for the check.
+standin() { jq -nc --arg a "$1" --arg h "$2" '[{author_association: $a, html_url: "https://github.com/x/1", body: "No findings.\n\n<!-- pr-sweep:review head=\($h) -->"}]' > "$work/comments.json"; }
+head1=1111111111111111111111111111111111111111 head2=2222222222222222222222222222222222222222
+CASE=quota/covered; standin OWNER "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 0; review false
+has "$run/stdout" "::notice title=OpenCode quota used up::" "a notice for a covered head"; has "$run/stdout" "https://github.com/x/1" "a link to the review"
+CASE=quota/covered-older-head; standin OWNER "$head2"; CODE=429 COMMENTS="$work/comments.json" quota; rc 1; used_up
+CASE=quota/covered-by-a-stranger; standin CONTRIBUTOR "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 1; used_up
+CASE=quota/available; standin OWNER "$head1"; ANSWER="$work/quota-ok.json" COMMENTS="$work/comments.json" quota; rc 0; review true
+hasnt "$run/stdout" "::error" "an available model"
+CASE=quota/short-rate-limit; CODE=429 ANSWER="$work/quota-rate.json" quota; rc 0; hasnt "$run/stdout" "::error" "a 429 that is not a usage limit"
+CASE=quota/same-body-not-429; CODE=500 quota; rc 0; hasnt "$run/stdout" "::error" "a server error"
+CASE=quota/unreachable; CFAIL=1 quota; rc 0; has "$run/stdout" "HTTP 000" "an unreachable API leaves it to the review"
 
 # ------------------------------------------------------------------ diff
 DEFAULT_SKIP="$(yq '.on.workflow_call.inputs.skip-paths.default' "$WF")"
@@ -409,7 +438,7 @@ has "$run/stdout" "::group::opencode evidence" "evidence on a failed run"
 # A run that never finishes is stopped below the job timeout and fails with
 # the provider error from opencode's log, not cancelled with an empty log.
 CASE=review/hangs
-OLOG='{"statusCode":429,"responseHeaders":{"retry-after":"3600"},"responseBody":"FreeUsageLimitError"}' HANG=1 review_step; rc 1
+OLOG='{"statusCode":429,"responseHeaders":{"retry-after":"3600"},"responseBody":"RateLimitError"}' HANG=1 review_step; rc 1
 error "opencode run did not finish within 12 minutes and was stopped"
 has "$run/stub/timeout.log" "STUB-TIMEOUT --kill-after=20s 12m opencode run" "run wrapped in timeout"
 has "$run/stdout" "Events: step_start=1" "event types printed"
@@ -417,6 +446,9 @@ has "$run/stdout" 'level=Error run=r1 message="stream error"' "opencode Error li
 has "$run/stdout" '"retry-after":"3600"' "retry-after printed"
 hasnt "$run/stdout" "level=Info" "Info log lines"
 hasnt "$run/stdout" "Tokens:" "a token summary for a stopped run"
+CASE=review/quota-ends-mid-run
+OLOG='{"statusCode":429,"responseBody":"FreeUsageLimitError"}' HANG=1 review_step; rc 1; used_up
+has "$run/stdout" "ran out during the review" "the quota text for a stopped run"
 CASE=review/budget-floor; TMIN=4 WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
 has "$run/stub/timeout.log" " 1m opencode run" "budget floor"
 CASE=review/budget-5; TMIN=5 WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
@@ -512,9 +544,9 @@ CASE=wiring/job
 eq "$(yq '.jobs.review.timeout-minutes' "$WF")" '${{ inputs.timeout-minutes }}' "job timeout"
 eq "$(yq '.jobs.review.concurrency.cancel-in-progress' "$WF")" true "cancel-in-progress"
 has <(yq '.jobs.review.concurrency.group' "$WF") 'github.event.pull_request.number' "concurrency group per PR"
-eq "$(yq -o=json -I=0 "[${steps}[].id]" "$WF")" '["gate","model","diff","checkout","install","tools","review","publish"]' "step order"
+eq "$(yq -o=json -I=0 "[${steps}[].id]" "$WF")" '["gate","model","diff","quota","checkout","install","tools","review","publish"]' "step order"
 eq "$(yq "${steps}[0].if // \"none\"" "$WF")" none "the gate has no if:"
-G1="steps.gate.outputs.review == 'true'"; G2="steps.diff.outputs.review == 'true'"
+G1="steps.gate.outputs.review == 'true'"; G2="steps.diff.outputs.review == 'true'"; G3="steps.quota.outputs.review == 'true'"
 # conjunct <expr> <guard>: guard is a top-level && operand; no || and no ! other than in !=.
 conjunct() {
   local expr="$1"
@@ -527,9 +559,10 @@ while IFS=$'\t' read -r i sid sif; do
   CASE="wiring/if[$sid]"
   ok; conjunct "$sif" "$G1" || fail "if: does not require \"$G1\" ('$sif')"
   if [ "$i" -gt 2 ]; then ok; conjunct "$sif" "$G2" || fail "if: does not require \"$G2\" ('$sif')"; fi
+  if [ "$i" -gt 3 ]; then ok; conjunct "$sif" "$G3" || fail "if: does not require \"$G3\" ('$sif')"; fi
 done < <(yq -r "$steps | to_entries | .[] | select(.key > 0) | (.key | tostring) + \"\t\" + .value.id + \"\t\" + (.value.if // \"\")" "$WF")
 CASE=wiring/no-expressions-in-scripts
-for id in gate model diff install tools review publish; do ok; if grep -qF '${{' "$work/$id.sh"; then fail "step $id interpolates an expression into its script"; fi; done
+for id in gate model diff quota install tools review publish; do ok; if grep -qF '${{' "$work/$id.sh"; then fail "step $id interpolates an expression into its script"; fi; done
 CASE=wiring/untrusted-text
 eq "$(grep -cE 'github\.event\.pull_request\.(title|body)' "$WF")" 2 "PR title/body referenced once each"
 eq "$(yq "${steps}[] | select(.id == \"review\") | .env.PR_TITLE" "$WF")" '${{ github.event.pull_request.title }}' "PR_TITLE via env"

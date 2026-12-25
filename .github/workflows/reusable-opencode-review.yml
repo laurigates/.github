@@ -15,7 +15,12 @@ name: OpenCode PR Review (Reusable)
 # written to the job summary). A missing OPENCODE_API_KEY, a key OpenCode
 # rejects, and a model id OpenCode does not list fail the job red instead of
 # skipping it green. So does an opencode run still going 3 minutes before
-# timeout-minutes, which is stopped and prints opencode's own error log.
+# timeout-minutes, which is stopped and prints opencode's own error log. A used
+# up usage limit also fails, before opencode starts, under its own annotation
+# title, "OpenCode quota used up", unless someone with write access already posted
+# the PR sweep's review of this exact head: that review stands in, and the job
+# passes with a notice. The sweep (repos-claude-config) looks for the title, posts
+# such a review with Claude and re-runs the job.
 #
 # The model cannot run commands, fetch URLs, or write anything except
 # .opencode-review/findings.json: OPENCODE_PERMISSION below denies every other
@@ -342,9 +347,52 @@ jobs:
             echo "range=$range"
           } >> "$GITHUB_OUTPUT"
 
+      # OpenCode answers 429 with error.type "...UsageLimitError" once the
+      # key's usage limit is spent, and opencode then waits out the retry-after
+      # in silence until the run is stopped. One request for one token finds
+      # that out first. The model list above answers 200 either way. Any other
+      # answer lets the review go ahead, because the run reports its own errors.
+      # The marker is the one pr_sweep.py in repos-claude-config writes. It names
+      # the head it covers, so a later push needs a new review.
+      - name: Check the usage limit
+        id: quota
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          CHAT_URL: https://opencode.ai/inference/v1/chat/completions
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.gate.outputs.pr }}
+          HEAD_SHA: ${{ steps.gate.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/opencode-quota.json"
+          headers="$RUNNER_TEMP/opencode-quota.headers"
+          request="$(jq -nc --arg id "${MODEL#opencode/}" '{model: $id, max_tokens: 1, messages: [{role: "user", content: "hi"}]}')"
+          code="$(curl -sS -m 60 -o "$answer" -D "$headers" -w '%{http_code}' -H 'Content-Type: application/json' \
+            --data-binary "$request" -K - "$CHAT_URL" <<EOF
+          header = "Authorization: Bearer ${OPENCODE_API_KEY}"
+          EOF
+          )" || code=000
+          if [ "$code" = 429 ] && jq -e '(.error.type // "") | test("UsageLimitError$")' "$answer" >/dev/null 2>&1; then
+            covered="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" | jq -rs --arg mark "<!-- pr-sweep:review head=$HEAD_SHA -->" \
+              '[(add // [])[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | select((.body // "") | contains($mark)) | .html_url] | last // ""')" || covered=""
+            if [ -n "$covered" ]; then
+              echo "::notice title=OpenCode quota used up::OpenCode did not review this pull request; the review at $covered covers this head"
+              echo "review=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            wait="$(tr -d '\r' < "$headers" | sed -n 's/^[Rr]etry-[Aa]fter: *\([0-9][0-9]*\)$/\1/p' | tail -n 1)"
+            echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL is used up${wait:+ (retry in $(( (wait + 59) / 60 )) minutes)}; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
+            exit 1
+          fi
+          echo "No usage limit reported (HTTP $code)."
+          echo "review=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout the PR head
         id: checkout
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ steps.gate.outputs.head_sha }}
@@ -355,7 +403,7 @@ jobs:
       # opencode-linux-x64.tar.gz release asset (the release API's `digest`).
       - name: Install opencode
         id: install
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
         env:
           OPENCODE_VERSION: '1.19.6'
           OPENCODE_SHA256: '47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057'
@@ -380,7 +428,7 @@ jobs:
       # write the findings file.
       - name: Check the agent is read-only
         id: tools
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
         run: |
           set -euo pipefail
           agent="$RUNNER_TEMP/opencode-agent.json"
@@ -420,7 +468,7 @@ jobs:
       # is in this step's environment.
       - name: Review with OpenCode
         id: review
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           MODEL: ${{ inputs.model }}
@@ -502,6 +550,10 @@ jobs:
           jq -r 'select(.type == "error") | "opencode error: \(.error.data.message // .error.name // .error)"' "$out/events.jsonl" 2>/dev/null || true
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             evidence
+            if grep -q 'UsageLimitError' "$out/opencode.log" 2>/dev/null; then
+              echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL ran out during the review; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
+              exit 1
+            fi
             echo "::error title=OpenCode review::opencode run did not finish within ${budget} minutes and was stopped; nothing was reviewed"
             exit 1
           fi
@@ -525,7 +577,7 @@ jobs:
       # `Select the diff to review` reads on the next push.
       - name: Publish the review
         id: publish
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
