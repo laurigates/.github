@@ -109,8 +109,8 @@ case "$1 ${2:-}" in
     env > "$STUB_DIR/opencode-run-env"
     if [ -n "${OC_WRITE:-}" ]; then mkdir -p .opencode-review && printf '%s' "$OC_WRITE" > .opencode-review/findings.json; fi
     # --print-logs lines, shaped like opencode 1.19.4's formatter output.
-    echo 'timestamp=2026-10-29T14:54:18.000Z level=Info run=r1 message=stream providerID=opencode' >&2
-    [ -n "${OC_LOG:-}" ] && printf 'timestamp=2026-10-29T14:54:19.000Z level=Error run=r1 message="stream error" error=%s\n' "$OC_LOG" >&2
+    echo 'timestamp=2026-10-29T14:54:18.000Z level=INFO run=r1 message=stream providerID=opencode' >&2
+    [ -n "${OC_LOG:-}" ] && printf 'timestamp=2026-10-29T14:54:19.000Z level=ERROR run=r1 message="stream error" providerID=opencode small=%s agent=build error.error=%s\n' "${OC_SMALL:-false}" "$OC_LOG" >&2
     [ -n "${OC_CRASH:-}" ] && printf '%s\n    at loop (run.ts:791)\n' "$OC_CRASH" >&2
     echo '{"type":"step_start","part":{}}'
     # A provider retry-after wait: no event, no exit.
@@ -407,7 +407,7 @@ review_step() {
   title="$(jq -r .pull_request.title "$FIX/event-opened.json")"; body="$(jq -r .pull_request.body "$FIX/event-opened.json")"
   CWD="$checkout" TEMP_DIR="$work/rtemp" run_step review OPENCODE_API_KEY=test-key MODEL=opencode/deepseek-v4.1-flash-free \
     TIMEOUT_MINUTES="${TMIN:-15}" REPO=laurigates/example RANGE="the whole pull request" PR_TITLE="$title" PR_BODY="$body" \
-    OC_WRITE="${WRITE:-}" OC_RC="${ORC:-0}" OC_ERROR="${OERR:-}" OC_HANG="${HANG:-}" OC_LOG="${OLOG:-}" OC_CRASH="${CRASH:-}"
+    OC_WRITE="${WRITE:-}" OC_RC="${ORC:-0}" OC_ERROR="${OERR:-}" OC_HANG="${HANG:-}" OC_LOG="${OLOG:-}" OC_SMALL="${OSMALL:-}" OC_CRASH="${CRASH:-}"
 }
 CASE=review/writes-findings; WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
 has "$run/stub/opencode.log" "STUB-OPENCODE run" "opencode stub ran"
@@ -438,17 +438,20 @@ has "$run/stdout" "::group::opencode evidence" "evidence on a failed run"
 # A run that never finishes is stopped below the job timeout and fails with
 # the provider error from opencode's log, not cancelled with an empty log.
 CASE=review/hangs
-OLOG='{"requestBody":"a diff with FreeUsageLimitError","statusCode":429,"responseHeaders":{"retry-after":"3600"},"responseBody":"RateLimitError"}' HANG=1 review_step; rc 1
+OLOG='"AI_APICallError: Rate limited" requestBody="a diff with error.error=\"AI_APICallError: Free usage limit reached\""' HANG=1 review_step; rc 1
 error "opencode run did not finish within 12 minutes and was stopped"
 has "$run/stub/timeout.log" "STUB-TIMEOUT --kill-after=20s 12m opencode run" "run wrapped in timeout"
 has "$run/stdout" "Events: step_start=1" "event types printed"
-has "$run/stdout" 'level=Error run=r1 message="stream error"' "opencode Error line printed"
-has "$run/stdout" '"retry-after":"3600"' "retry-after printed"
-hasnt "$run/stdout" "level=Info" "Info log lines"
+has "$run/stdout" 'level=ERROR run=r1 message="stream error"' "opencode ERROR line printed"
+has "$run/stdout" 'AI_APICallError: Rate limited' "provider message printed"
+hasnt "$run/stdout" "level=INFO" "Info log lines"
 hasnt "$run/stdout" "Tokens:" "a token summary for a stopped run"
 CASE=review/quota-ends-mid-run
-OLOG='{"statusCode":429,"responseBody":"{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\"}}"}' HANG=1 review_step; rc 1; used_up
+OLOG='"AI_APICallError: Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going"' HANG=1 review_step; rc 1; used_up
 has "$run/stdout" "ran out during the review" "the quota text for a stopped run"
+CASE=review/quota-of-the-title-model
+OSMALL=true OLOG='"AI_APICallError: Free usage limit reached."' HANG=1 review_step; rc 1
+error "opencode run did not finish within 12 minutes and was stopped"
 CASE=review/budget-floor; TMIN=4 WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
 has "$run/stub/timeout.log" " 1m opencode run" "budget floor"
 CASE=review/budget-5; TMIN=5 WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
@@ -460,7 +463,7 @@ CASE=review/crash-stderr; ORC=1 CRASH='TypeError: undefined is not an object' re
 has "$run/stdout" "TypeError: undefined is not an object" "a crash's stderr printed"
 has "$run/stdout" "at loop (run.ts:791)" "a crash's stack printed"
 CASE=review/long-log-line-cut; OLOG="$(printf 'x%.0s' $(seq 3000))" WRITE='' review_step; rc 1
-ok; [ "$(grep -E 'level=Error' "$run/stdout" | awk '{ print length }' | sort -n | tail -n 1)" -le 2000 ] || fail "an Error log line longer than 2000 characters was printed"
+ok; [ "$(grep -E 'level=ERROR' "$run/stdout" | awk '{ print length }' | sort -n | tail -n 1)" -le 2000 ] || fail "an Error log line longer than 2000 characters was printed"
 
 # ------------------------------------------------------------------ publish
 pub="$work/ptemp/opencode-review"

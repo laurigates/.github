@@ -532,13 +532,13 @@ jobs:
           # and emits no event while it does, so stdout alone shows nothing.
           budget=$(( TIMEOUT_MINUTES > 4 ? TIMEOUT_MINUTES - 3 : 1 ))
           # Printed on every failure below: the event types opencode emitted,
-          # its own Warn/Error log lines (a provider error carries its status,
-          # retry-after and the whole request body, hence the cut), and any
-          # other stderr, such as a crash's stack trace.
+          # its own WARN/ERROR log lines (cut, since some versions log a provider
+          # error with the whole request body), and any other stderr, such as a
+          # crash's stack trace. The case of the level changed between versions.
           evidence() {
             echo "::group::opencode evidence"
             echo "Events: $(jq -rs 'group_by(.type) | map("\(.[0].type)=\(length)") | join(" ")' "$out/events.jsonl" 2>/dev/null)"
-            grep -E '^timestamp=[^ ]+ level=(Warn|Error) ' "$out/opencode.log" 2>/dev/null | tail -n 40 | cut -c1-2000 || true
+            grep -Ei '^timestamp=[^ ]+ level=(warn|error) ' "$out/opencode.log" 2>/dev/null | tail -n 40 | cut -c1-2000 || true
             grep -v '^timestamp=' "$out/opencode.log" 2>/dev/null | tail -n 40 | cut -c1-2000 || true
             echo "::endgroup::"
           }
@@ -551,8 +551,10 @@ jobs:
           jq -r 'select(.type == "error") | "opencode error: \(.error.data.message // .error.name // .error)"' "$out/events.jsonl" 2>/dev/null || true
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             evidence
-            # Only in the answer: a logged request carries the pull request's diff.
-            if grep -Eq 'responseBody.{0,90}UsageLimitError' "$out/opencode.log" 2>/dev/null; then
+            # The start of the provider's message in opencode's own error line, so
+            # that text from the pull request cannot match. small=true is the
+            # model that names the session, not the reviewer.
+            if grep -Eiq '^timestamp=[^ ]+ level=error [^"]*message="stream error" [^"]* small=false [^"]*error\.error="AI_APICallError: [^"]{0,40}usage limit' "$out/opencode.log" 2>/dev/null; then
               echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL ran out during the review; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
               exit 1
             fi
