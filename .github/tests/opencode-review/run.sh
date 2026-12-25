@@ -438,7 +438,7 @@ has "$run/stdout" "::group::opencode evidence" "evidence on a failed run"
 # A run that never finishes is stopped below the job timeout and fails with
 # the provider error from opencode's log, not cancelled with an empty log.
 CASE=review/hangs
-OLOG='{"statusCode":429,"responseHeaders":{"retry-after":"3600"},"responseBody":"RateLimitError"}' HANG=1 review_step; rc 1
+OLOG='{"requestBody":"a diff with FreeUsageLimitError","statusCode":429,"responseHeaders":{"retry-after":"3600"},"responseBody":"RateLimitError"}' HANG=1 review_step; rc 1
 error "opencode run did not finish within 12 minutes and was stopped"
 has "$run/stub/timeout.log" "STUB-TIMEOUT --kill-after=20s 12m opencode run" "run wrapped in timeout"
 has "$run/stdout" "Events: step_start=1" "event types printed"
@@ -447,7 +447,7 @@ has "$run/stdout" '"retry-after":"3600"' "retry-after printed"
 hasnt "$run/stdout" "level=Info" "Info log lines"
 hasnt "$run/stdout" "Tokens:" "a token summary for a stopped run"
 CASE=review/quota-ends-mid-run
-OLOG='{"statusCode":429,"responseBody":"FreeUsageLimitError"}' HANG=1 review_step; rc 1; used_up
+OLOG='{"statusCode":429,"responseBody":"{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\"}}"}' HANG=1 review_step; rc 1; used_up
 has "$run/stdout" "ran out during the review" "the quota text for a stopped run"
 CASE=review/budget-floor; TMIN=4 WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
 has "$run/stub/timeout.log" " 1m opencode run" "budget floor"

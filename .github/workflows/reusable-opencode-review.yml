@@ -17,8 +17,9 @@ name: OpenCode PR Review (Reusable)
 # skipping it green. So does an opencode run still going 3 minutes before
 # timeout-minutes, which is stopped and prints opencode's own error log. A used
 # up usage limit also fails, before opencode starts, under its own annotation
-# title, "OpenCode quota used up", unless someone with write access already posted
-# the PR sweep's review of this exact head: that review stands in, and the job
+# title, "OpenCode quota used up", unless an owner, member or collaborator already
+# posted the PR sweep's review of this exact head (they can all push in a user's
+# repository; in an organization's, some may only read): that review stands in, and the job
 # passes with a notice. The sweep (repos-claude-config) looks for the title, posts
 # such a review with Claude and re-runs the job.
 #
@@ -550,7 +551,8 @@ jobs:
           jq -r 'select(.type == "error") | "opencode error: \(.error.data.message // .error.name // .error)"' "$out/events.jsonl" 2>/dev/null || true
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             evidence
-            if grep -q 'UsageLimitError' "$out/opencode.log" 2>/dev/null; then
+            # Only in the answer: a logged request carries the pull request's diff.
+            if grep -Eq 'responseBody.{0,90}UsageLimitError' "$out/opencode.log" 2>/dev/null; then
               echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL ran out during the review; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
               exit 1
             fi
