@@ -62,7 +62,7 @@ permissions:
 jobs:
   create-and-merge:
     # ubuntu-slim: checkout + `gh` PR create/approve/merge, no toolchain.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

@@ -109,7 +109,7 @@ jobs:
   find-conflicts:
     # ubuntu-slim: pure `gh` API calls. The `resolve` and `build` jobs stay on
     # ubuntu-latest — they check out and run the agent or the caller's build.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     # Written out rather than inherited: this job comments on, closes and
     # deletes the branches of stale automated PRs. It runs no repository code.
@@ -238,7 +238,7 @@ jobs:
   resolve:
     needs: find-conflicts
     if: needs.find-conflicts.outputs.has_conflicts == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     # Read-only. The agent can write files that git runs (hooks, filters), so
     # this job must hold nothing that can push, comment or close: `publish`
@@ -655,7 +655,7 @@ jobs:
   build:
     needs: [find-conflicts, resolve]
     if: ${{ !cancelled() && inputs.build-command != '' && needs.find-conflicts.outputs.has_conflicts == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -776,7 +776,7 @@ jobs:
     needs: [find-conflicts, resolve, build]
     if: ${{ !cancelled() && needs.find-conflicts.outputs.has_conflicts == 'true' }}
     # ubuntu-slim: git and gh only.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     strategy:
       matrix: ${{ fromJson(needs.find-conflicts.outputs.matrix) }}

@@ -139,7 +139,7 @@ jobs:
       github.event.sender.type != 'Bot' &&
       !contains(github.event.issue.body || '', '<!-- issue-enrich') &&
       !contains(github.event.issue.body || '', '## ')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -243,7 +243,7 @@ jobs:
     name: Publish the enriched issue
     needs: enrich
     # ubuntu-slim: bash, jq, gh and one stdlib python3 script.
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 5
     permissions:
       contents: read

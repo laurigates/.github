@@ -89,6 +89,14 @@ on:
 
 The six Claude analysis workflows (security, quality, accessibility) skip a run in the job `if:`, so no runner starts and no minute is billed, when the actor or the PR author is a bot (`[bot]` login) that `allowed-bots` does not list. This applies while `allowed-bots` is its default; with any other value the `Check actor is allowed` step makes the same decision after the runner starts, as before. A skipped job reports as skipped, which satisfies a required status check.
 
+### Self-hosted runner per repository
+
+Set the repository variable `SELF_HOSTED_RUNNER` to a runner label (`truenas`) and every job of these reusable workflows runs on that repository's own runner; unset it and they return to GitHub's runners. The value replaces the `runner` input too. Set it only in a private repository that has such a runner registered: a public repository would run pull requests from strangers on that machine, so unset it before making a repository public.
+
+`reusable-container-build.yml`, `reusable-container-release.yml` and `reusable-renovate.yml` need a Docker daemon and `reusable-npm-publish.yml` needs a GitHub-hosted runner for trusted publishing, so all four ignore the variable.
+
+A repository's own workflows opt in the same way: `runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}`.
+
 ### Runner and smoke test (container)
 
 `reusable-container-build.yml` and `reusable-container-release.yml` take `runner` (default `ubuntu-latest`; it needs a Docker daemon, so not `ubuntu-slim`) and an optional smoke test. Set `smoke-test-command` to a shell command; one platform of the image (`smoke-test-platform`, default `linux/arm64`, emulated by QEMU on an amd64 runner) is built into the runner's Docker daemon and the command runs against `$SMOKE_IMAGE` before anything is pushed. A non-zero exit fails the job. The release workflow runs it only when it rebuilds; a promoted image is the one the build workflow already tested.

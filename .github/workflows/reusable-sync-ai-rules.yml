@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   sync:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       # GITHUB_TOKEN cannot open a PR in a repo where "Allow GitHub Actions to

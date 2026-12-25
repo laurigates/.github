@@ -180,7 +180,7 @@ assert_eq "$(yq -o=json -I=0 '.jobs["find-conflicts"].permissions' "$WORKFLOW")"
 assert_eq "$(jobs_with 'gh pr comment')" find-conflicts,publish "jobs that comment"
 assert_eq "$(yq -r '.permissions | has("id-token")' "$WORKFLOW")" false "workflow permissions carry no id-token"
 assert_eq "$(yq '[.jobs.publish.steps[] | select((.uses // "") | test("^actions/checkout@"))] | length' "$WORKFLOW")" 0 "publish job checks nothing out"
-assert_eq "$(yq -r '.jobs.publish["runs-on"]' "$WORKFLOW")" ubuntu-slim "publish runner"
+assert_eq "$(yq -r '.jobs.publish["runs-on"]' "$WORKFLOW")" "\${{ vars.SELF_HOSTED_RUNNER || 'ubuntu-slim' }}" "publish runner"
 assert_eq "$(step_field build "$BUILD_STEP" '.env | keys | join(",")')" "OUTCOME,MERGE,BUILD_COMMAND" "'$BUILD_STEP' env (no token)"
 ok; [ "$(step_field build "$READ_STEP" .run)" = "$(step_field publish "$READ_STEP" .run)" ] ||
   fail "'$READ_STEP' differs between build and publish"
