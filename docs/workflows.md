@@ -36,7 +36,7 @@ without having called anything.
 | `reusable-merge-method.yml` | Posts a `merge-method` check naming the merge button to press and applies a `merge:rebase` / `merge:squash` label ([releases.md](releases.md#merge-method)) |
 | `reusable-issue-labels.yml` | Applies type and routing labels from the repo's taxonomy, clears `blocked`, audits label gaps; no model ([issue-labels.md](issue-labels.md)) |
 | `reusable-auto-resolve-conflicts.yml` | On each push to the base, merges the base into every conflicting PR and has Claude resolve the conflicts |
-| `reusable-auto-fix.yml` | Analyzes a failed CI run and either pushes a fix or opens an issue, with loop protection |
+| `reusable-auto-fix.yml` | Analyzes a failed CI run and either pushes a fix or reports the cause in a PR comment (an issue when the branch has no PR), with loop protection |
 
 ### Review and mentions
 

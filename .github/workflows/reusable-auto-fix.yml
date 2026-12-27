@@ -1,8 +1,9 @@
 name: Auto-fix Workflow Failures (Reusable)
 
 # Analyzes failed GitHub Actions workflows using Claude Code and either
-# auto-fixes the issue (commit + push) or opens a GitHub issue if the
-# failure requires manual intervention. A failure that already has an open
+# auto-fixes the issue (commit + push) or reports it if the failure
+# requires manual intervention: as a comment on the branch's open PR, or as a
+# GitHub issue when the branch has none. A failure that already has an open
 # issue gets a comment on that issue instead of a new one (see the
 # "Compute failure signature" and "Find existing issue" steps).
 #
@@ -96,7 +97,7 @@ on:
           - Import ordering or unused import issues
           - Conventional commit format violations in PR titles
       not_auto_fixable_description:
-        description: 'Markdown describing failures that should become issues instead'
+        description: 'Markdown describing failures to report (PR comment, or issue without a PR) instead of fixing'
         required: false
         type: string
         default: |
@@ -481,6 +482,10 @@ jobs:
       # that carry a well-formed marker, and at max_auto_fix_prs it pauses
       # issue CREATION only, so an auto-fixable failure is still fixed.
       #
+      # A branch with an open PR never gets a new issue: the analysis goes on
+      # the PR, which closes with the work, whereas nothing closes an issue once
+      # the PR is fixed or merged (thelma collected five that way).
+      #
       # The outcome reaches the prompt as `directive`, which replaces the old
       # unconditional "create an issue" instruction.
       - name: Find existing issue for this failure
@@ -540,6 +545,8 @@ jobs:
             else
               echo "::warning::Matched open issue #${match} but could not comment on it; no new issue will be filed."
             fi
+          elif [ -n "$PR_NUMBER" ]; then
+            mode='pr'
           elif [ "$open_count" -ge "$MAX_OPEN" ]; then
             mode=capped
             echo "::warning::Issue creation paused: ${open_count} open auto-fix issue(s), limit ${MAX_OPEN} (max_auto_fix_prs)."
@@ -561,13 +568,16 @@ jobs:
                 directive+=$'\n'"3. Comment on PR #${PR_NUMBER} linking #${match}: ${pr_comment}"
               fi
               ;;
+            pr)
+              directive="$(printf '%s\n' \
+                "Report the failure on PR #${PR_NUMBER}. Do NOT create an issue." \
+                "" \
+                "1. Read the PR's comments first: \`gh pr view ${PR_NUMBER} --comments\`. If one already explains this root cause and you have nothing to add, do not comment again." \
+                "2. Otherwise comment with the failed run (${run_url}), the root cause, the log lines that show it, and suggested manual steps: ${pr_comment}")"
+              ;;
             capped)
               directive="Issue creation is paused: ${open_count} issues filed by this workflow are open, and the limit (input max_auto_fix_prs) is ${MAX_OPEN}. Do NOT create an issue."
-              if [ -n "$PR_NUMBER" ]; then
-                directive+=$'\n\n'"Put your analysis in a comment on PR #${PR_NUMBER} instead: ${pr_comment}"
-              else
-                directive+=$'\n\n'"There is no associated PR; put your analysis in your final response."
-              fi
+              directive+=$'\n\n'"There is no associated PR; put your analysis in your final response."
               ;;
             create)
               directive="$(printf '%s\n' \
@@ -586,9 +596,6 @@ jobs:
                   "   End the body with the following line, exactly as written and on a line of its own. It is hidden when rendered, and it is how the next run of this workflow finds the issue:" \
                   "" \
                   "   <!-- auto-fix-signature: ${SIGNATURE} -->")"
-              fi
-              if [ -n "$PR_NUMBER" ]; then
-                directive+=$'\n'"3. Comment on PR #${PR_NUMBER} linking the issue: ${pr_comment}"
               fi
               ;;
           esac
@@ -663,9 +670,10 @@ jobs:
           # Naming TodoWrite is a real grant — since 2.1.233 the todo/task tools
           # are off by default on current models and listing one is the opt-in.
           #
-          # Outside `create` mode (the failure already has an open issue, or
-          # issue creation is paused) `--disallowedTools` denies issue creation
-          # outright instead of relying on the directive alone. Deny rules are
+          # Outside `create` mode (the failure already has an open issue, the
+          # branch has a PR, or issue creation is paused) `--disallowedTools`
+          # denies issue creation outright instead of relying on the directive
+          # alone. Deny rules are
           # evaluated before allow rules, so this beats `Bash(gh issue *)`, and
           # the action accumulates repeated --disallowedTools from a caller's
           # claude_args. `gh issue new` is an alias of `gh issue create`.
@@ -675,7 +683,7 @@ jobs:
             ${{ steps.existing.outputs.mode != 'create' && '--disallowedTools "Bash(gh issue create *),Bash(gh issue new *)"' || '' }}
           prompt: |
             A GitHub Actions workflow has failed on branch `${{ inputs.branch }}`.
-            Your job is to analyze the failure, determine if it can be auto-fixed, and either fix it or open an issue.
+            Your job is to analyze the failure, determine if it can be auto-fixed, and either fix it or report it.
 
             ## Failure Details
 
@@ -697,7 +705,7 @@ jobs:
             **Auto-fixable (you should fix these):**
             ${{ inputs.auto_fixable_description }}
 
-            **NOT auto-fixable (open an issue instead):**
+            **NOT auto-fixable (report it instead):**
             ${{ inputs.not_auto_fixable_description }}
 
             ## Step 3: Take action
@@ -724,7 +732,7 @@ jobs:
             - Do NOT amend existing commits - always create new commits
             - Only fix issues directly related to the CI failure
             - Do not make unrelated improvements or refactoring
-            - If unsure whether something is fixable, err on the side of opening an issue
+            - If unsure whether something is fixable, err on the side of reporting it
           # A real GitHub permissions map now. `actions: read` is what lets
           # Claude read CI results — the whole point of this workflow — and the
           # job-level `permissions:` above already grants it.
