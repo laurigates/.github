@@ -453,7 +453,7 @@ if [ "$have_lookup" = 1 ]; then
   run_lookup oldest-wins "[{\"number\":12,\"body\":\"$(marker $SIG_A)\"},{\"number\":7,\"body\":\"$(marker $SIG_A)\"}]" "$SIG_A" 5 42
   assert_eq "$ISSUE" 7 "issue_number"
 
-  run_lookup create "[{\"number\":9,\"body\":\"$(marker ffffffffffff)\"},{\"number\":4,\"body\":\"unrelated\"}]" "$SIG_A" 2 42
+  run_lookup create "[{\"number\":9,\"body\":\"$(marker ffffffffffff)\"},{\"number\":4,\"body\":\"unrelated\"}]" "$SIG_A" 2 ''
   assert_eq "$RC" 0 "exit code"; listed
   assert_eq "$MODE" create "mode"
   assert_eq "$ISSUE" '' "issue_number"
@@ -463,34 +463,48 @@ if [ "$have_lookup" = 1 ]; then
   assert_contains "$DIRECTIVE" '--label "bug,ci-failure"' "directive"
   assert_eq "$COMMENT" '' "comment call"
 
+  # A branch with an open PR is reported there and never gets a new issue,
+  # with or without a signature, and whatever the cap says.
+  for sig in "$SIG_A" ''; do
+    run_lookup "pr${sig:+-signed}" "[{\"number\":9,\"body\":\"$(marker ffffffffffff)\"}]" "$sig" 0 42
+    assert_eq "$RC" 0 "exit code"
+    assert_eq "$MODE" pr "mode"
+    assert_contains "$DIRECTIVE" 'gh pr view 42 --comments' "directive"
+    assert_contains "$DIRECTIVE" 'gh pr comment 42' "directive"
+    assert_contains "$DIRECTIVE" "https://github.com/$FAKE_REPO/actions/runs/123456789" "directive"
+    assert_contains "$DIRECTIVE" 'Do NOT create' "directive"
+    assert_lacks "$DIRECTIVE" 'gh issue' "directive"
+    assert_eq "$COMMENT" '' "comment call"
+  done
+
   # Flood guard: at the limit, not above it. max 2 with 2 open = paused.
   two_open="[{\"number\":9,\"body\":\"$(marker ffffffffffff)\"},{\"number\":10,\"body\":\"$(marker eeeeeeeeeeee)\"}]"
-  run_lookup capped "$two_open" "$SIG_A" 2 42
+  run_lookup capped "$two_open" "$SIG_A" 2 ''
   assert_eq "$RC" 0 "exit code"
   assert_eq "$MODE" capped "mode"
   assert_eq "$OPEN" 2 "open_auto_fix_issues"
   assert_contains "$DIRECTIVE" 'Do NOT create' "directive"
   assert_lacks "$DIRECTIVE" 'gh issue create' "directive"
   assert_contains "$STDOUT" '::warning::' "stdout"
-  run_lookup below-cap "$two_open" "$SIG_A" 3 42
+  run_lookup below-cap "$two_open" "$SIG_A" 3 ''
   assert_eq "$MODE" create "mode"
 
   # Only a well-formed marker counts toward the cap, not an issue that quotes
   # the marker's shape (a design issue about this workflow does).
-  run_lookup quoted-marker "[{\"number\":5,\"body\":\"design: <!-- auto-fix-signature: <sig> -->\"},{\"number\":6,\"body\":\"$(marker ffffffffffff)\"}]" "$SIG_A" 2 42
+  run_lookup quoted-marker "[{\"number\":5,\"body\":\"design: <!-- auto-fix-signature: <sig> -->\"},{\"number\":6,\"body\":\"$(marker ffffffffffff)\"}]" "$SIG_A" 2 ''
   assert_eq "$OPEN" 1 "open_auto_fix_issues"
   assert_eq "$MODE" create "mode"
 
   run_lookup match-beats-cap "[{\"number\":7,\"body\":\"$(marker $SIG_A)\"}]" "$SIG_A" 0 42
   assert_eq "$MODE" existing "mode"
 
-  run_lookup no-signature "[{\"number\":7,\"body\":\"$(marker $SIG_A)\"}]" '' 5 42
+  run_lookup no-signature "[{\"number\":7,\"body\":\"$(marker $SIG_A)\"}]" '' 5 ''
   assert_eq "$RC" 0 "exit code"
   assert_eq "$MODE" create "mode"
   assert_lacks "$DIRECTIVE" 'auto-fix-signature' "directive"
   assert_eq "$COMMENT" '' "comment call"
 
-  GH_STUB_LIST_FAIL=1 run_lookup list-fails '[]' "$SIG_A" 2 42
+  GH_STUB_LIST_FAIL=1 run_lookup list-fails '[]' "$SIG_A" 2 ''
   assert_eq "$RC" 0 "exit code"
   assert_eq "$MODE" create "mode"
   assert_contains "$STDOUT" '::warning::' "stdout"
