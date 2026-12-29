@@ -56,7 +56,7 @@ out_of() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
 
 steps='.jobs.review.steps'
 body() { ID="$1" yq "${steps}[] | select(.id == strenv(ID)) | .run // \"\"" "$WF" > "$work/$1.sh"; [ -s "$work/$1.sh" ] || fail "no run: body for step id '$1'"; }
-for id in gate model diff quota install tools review publish; do CASE="extract/$id"; ok; body "$id"; done
+for id in gate model diff quota install tools review publish label; do CASE="extract/$id"; ok; body "$id"; done
 
 # ------------------------------------------------------------------ stubs
 bin="$work/bin"
@@ -79,6 +79,12 @@ case "$*" in
       echo 'gh: Validation Failed: Pull request review thread line must be part of the diff (HTTP 422)' >&2; exit 1
     fi
     echo '{"html_url":"https://github.com/laurigates/example/pull/7#pullrequestreview-1"}' ;;
+  "api --method DELETE repos/laurigates/example/issues/7/labels/needs%3Areview")
+    if [ -n "${FX_UNLABEL:-}" ]; then echo "gh: ($FX_UNLABEL)" >&2; exit 1; fi ;;
+  "api repos/laurigates/example/labels/needs%3Areview")
+    if [ -n "${FX_LABEL:-}" ]; then echo "gh: ($FX_LABEL)" >&2; exit 1; fi ;;
+  "api --method POST repos/laurigates/example/issues/7/labels -f labels[]=needs:review")
+    if [ -n "${FX_ADD:-}" ]; then echo "gh: ($FX_ADD)" >&2; exit 1; fi ;;
   *) echo "STUB-GH unexpected call: $*" >&2; exit 97 ;;
 esac
 STUB
@@ -239,26 +245,39 @@ quota() { run_step quota OPENCODE_API_KEY=test-key-123 MODEL="${MODEL_IN:-openco
   CHAT_URL=https://opencode.ai/inference/v1/chat/completions FX_MODELS="${ANSWER:-$FIX/quota-429.json}" \
   CURL_CODE="${CODE:-200}" CURL_FAIL="${CFAIL:-}" CURL_RETRY="${RETRY:-}" \
   GH_TOKEN=t REPO=laurigates/example PR=7 HEAD_SHA=1111111111111111111111111111111111111111 FX_COMMENTS="${COMMENTS:-}"; }
-used_up() { has "$run/stdout" "::error title=OpenCode quota used up::" "quota annotation"; has "$run/stdout" "nothing was reviewed" "quota text"; }
-CASE=quota/used-up; CODE=429 RETRY=3621 quota; rc 1; used_up
-has "$run/stdout" "(retry in 61 minutes)" "the wait in minutes"
+used_up() { has "$run/out" "used_up=OpenCode's usage limit for " "used_up output"; hasnt "$run/stdout" "::error" "a used-up quota"; }
+CASE=quota/used-up; CODE=429 RETRY=3621 quota; rc 0; review false; used_up
+has "$run/out" "(retry in 61 minutes)" "the wait in minutes"
 has "$run/stub/curl.log" '"model":"deepseek-v4.1-flash-free","max_tokens":1' "a one-token request to the model"
 has "$run/stub/curl-config" 'header = "Authorization: Bearer test-key-123"' "key sent as a header on stdin"
 hasnt "$run/stub/curl.log" "test-key-123" "the key in curl's arguments"
-CASE=quota/no-retry-after; CODE=429 quota; rc 1; used_up; hasnt "$run/stdout" "retry in" "a wait nobody stated"
+CASE=quota/no-retry-after; CODE=429 quota; rc 0; review false; used_up; hasnt "$run/out" "retry in" "a wait nobody stated"
 printf '{"choices":[]}' > "$work/quota-ok.json"; printf '{"error":{"type":"RateLimitError"}}' > "$work/quota-rate.json"
 # A review of this head by someone with write access stands in for the check.
 standin() { jq -nc --arg a "$1" --arg h "$2" '[{author_association: $a, html_url: "https://github.com/x/1", body: "No findings.\n\n<!-- pr-sweep:review head=\($h) -->"}]' > "$work/comments.json"; }
 head1=1111111111111111111111111111111111111111 head2=2222222222222222222222222222222222222222
-CASE=quota/covered; standin OWNER "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 0; review false
+CASE=quota/covered; standin OWNER "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 0; review false; hasnt "$run/out" used_up "a covered head"
 has "$run/stdout" "::notice title=OpenCode quota used up::" "a notice for a covered head"; has "$run/stdout" "https://github.com/x/1" "a link to the review"
-CASE=quota/covered-older-head; standin OWNER "$head2"; CODE=429 COMMENTS="$work/comments.json" quota; rc 1; used_up
-CASE=quota/covered-by-a-stranger; standin CONTRIBUTOR "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 1; used_up
+CASE=quota/covered-older-head; standin OWNER "$head2"; CODE=429 COMMENTS="$work/comments.json" quota; rc 0; review false; used_up
+CASE=quota/covered-by-a-stranger; standin CONTRIBUTOR "$head1"; CODE=429 COMMENTS="$work/comments.json" quota; rc 0; review false; used_up
 CASE=quota/available; standin OWNER "$head1"; ANSWER="$work/quota-ok.json" COMMENTS="$work/comments.json" quota; rc 0; review true
 hasnt "$run/stdout" "::error" "an available model"
 CASE=quota/short-rate-limit; CODE=429 ANSWER="$work/quota-rate.json" quota; rc 0; hasnt "$run/stdout" "::error" "a 429 that is not a usage limit"
 CASE=quota/same-body-not-429; CODE=500 quota; rc 0; hasnt "$run/stdout" "::error" "a server error"
 CASE=quota/unreachable; CFAIL=1 quota; rc 0; has "$run/stdout" "HTTP 000" "an unreachable API leaves it to the review"
+
+# ------------------------------------------------------------------ label
+label() { run_step label GH_TOKEN=t REPO=laurigates/example PR=7 USED_UP="${USED:-}" FX_LABEL="${NOLABEL:-}" FX_ADD="${NOADD:-}" FX_UNLABEL="${UNLABEL:-}"; }
+added="--method POST repos/laurigates/example/issues/7/labels"
+CASE=label/used-up; USED="the limit is used up" label; rc 0
+has "$run/stub/gh.log" "$added" "label added"; has "$run/stdout" "::warning title=OpenCode quota used up::the limit is used up; nothing was reviewed. Labelled needs:review" "a warning"
+hasnt "$run/stub/gh.log" DELETE "a label removal"
+CASE=label/not-defined; USED=x NOLABEL="HTTP 404" label; rc 1
+has "$run/stdout" "::error title=OpenCode quota used up::x; nothing was reviewed" "fails red without the label"; hasnt "$run/stub/gh.log" "$added" "creating an undefined label"
+CASE=label/add-refused; USED=x NOADD="HTTP 403" label; rc 1; has "$run/stdout" "::error title=OpenCode quota used up::" "fails red"; has "$run/stdout" "HTTP 403" "the reason"
+CASE=label/reviewed; label; rc 0; has "$run/stub/gh.log" "--method DELETE" "label removed"; hasnt "$run/stub/gh.log" "$added" "label added"
+CASE=label/reviewed-without-label; UNLABEL="HTTP 404" label; rc 0; hasnt "$run/stdout" "::" "an annotation"
+CASE=label/remove-refused; UNLABEL="HTTP 403" label; rc 0; has "$run/stdout" "::warning title=OpenCode review::could not remove needs:review" "a warning"
 
 # ------------------------------------------------------------------ diff
 DEFAULT_SKIP="$(yq '.on.workflow_call.inputs.skip-paths.default' "$WF")"
@@ -409,7 +428,7 @@ review_step() {
     TIMEOUT_MINUTES="${TMIN:-15}" REPO=laurigates/example RANGE="the whole pull request" PR_TITLE="$title" PR_BODY="$body" \
     OC_WRITE="${WRITE:-}" OC_RC="${ORC:-0}" OC_ERROR="${OERR:-}" OC_HANG="${HANG:-}" OC_LOG="${OLOG:-}" OC_SMALL="${OSMALL:-}" OC_CRASH="${CRASH:-}"
 }
-CASE=review/writes-findings; WRITE='{"summary":"ok","findings":[]}' review_step; rc 0
+CASE=review/writes-findings; WRITE='{"summary":"ok","findings":[]}' review_step; rc 0; review true
 has "$run/stub/opencode.log" "STUB-OPENCODE run" "opencode stub ran"
 eq "$(cat "$work/rtemp/opencode-review/findings.json")" '{"summary":"ok","findings":[]}' "findings copied for publish"
 args="$run/stub/opencode-run-args"
@@ -447,8 +466,8 @@ has "$run/stdout" 'AI_APICallError: Rate limited' "provider message printed"
 hasnt "$run/stdout" "level=INFO" "Info log lines"
 hasnt "$run/stdout" "Tokens:" "a token summary for a stopped run"
 CASE=review/quota-ends-mid-run
-OLOG='"AI_APICallError: Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going"' HANG=1 review_step; rc 1; used_up
-has "$run/stdout" "ran out during the review" "the quota text for a stopped run"
+OLOG='"AI_APICallError: Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going"' HANG=1 review_step; rc 0; used_up; hasnt "$run/out" "review=true" "a review to publish"
+has "$run/out" "ran out during the review" "the quota text for a stopped run"
 CASE=review/quota-of-the-title-model
 OSMALL=true OLOG='"AI_APICallError: Free usage limit reached."' HANG=1 review_step; rc 1
 error "opencode run did not finish within 12 minutes and was stopped"
@@ -547,7 +566,7 @@ CASE=wiring/job
 eq "$(yq '.jobs.review.timeout-minutes' "$WF")" '${{ inputs.timeout-minutes }}' "job timeout"
 eq "$(yq '.jobs.review.concurrency.cancel-in-progress' "$WF")" true "cancel-in-progress"
 has <(yq '.jobs.review.concurrency.group' "$WF") 'github.event.pull_request.number' "concurrency group per PR"
-eq "$(yq -o=json -I=0 "[${steps}[].id]" "$WF")" '["gate","model","diff","quota","checkout","install","tools","review","publish"]' "step order"
+eq "$(yq -o=json -I=0 "[${steps}[].id]" "$WF")" '["gate","model","diff","quota","checkout","install","tools","review","publish","label"]' "step order"
 eq "$(yq "${steps}[0].if // \"none\"" "$WF")" none "the gate has no if:"
 G1="steps.gate.outputs.review == 'true'"; G2="steps.diff.outputs.review == 'true'"; G3="steps.quota.outputs.review == 'true'"
 # conjunct <expr> <guard>: guard is a top-level && operand; no || and no ! other than in !=.
@@ -559,13 +578,18 @@ conjunct() {
 }
 for bad in "x || $G1" "!($G1)" "steps.gate.outputs.review != 'false'"; do CASE="wiring/conjunct-self-test"; ok; if conjunct "$bad" "$G1"; then fail "accepted '$bad'"; fi; done
 while IFS=$'\t' read -r i sid sif; do
+  # It also runs when a gate below skipped the review, to clear a stale label.
+  if [ "$sid" = label ]; then CASE="wiring/if[label]"; eq "$sif" "$G1" "label if:"; continue; fi
   CASE="wiring/if[$sid]"
   ok; conjunct "$sif" "$G1" || fail "if: does not require \"$G1\" ('$sif')"
   if [ "$i" -gt 2 ]; then ok; conjunct "$sif" "$G2" || fail "if: does not require \"$G2\" ('$sif')"; fi
   if [ "$i" -gt 3 ]; then ok; conjunct "$sif" "$G3" || fail "if: does not require \"$G3\" ('$sif')"; fi
 done < <(yq -r "$steps | to_entries | .[] | select(.key > 0) | (.key | tostring) + \"\t\" + .value.id + \"\t\" + (.value.if // \"\")" "$WF")
+CASE=wiring/quota-label
+ok; conjunct "$(yq "${steps}[] | select(.id == \"publish\") | .if" "$WF")" "steps.review.outputs.review == 'true'" || fail "publish runs without findings"
+eq "$(yq "${steps}[] | select(.id == \"label\") | .env.USED_UP" "$WF")" '${{ steps.quota.outputs.used_up || steps.review.outputs.used_up }}' "USED_UP"
 CASE=wiring/no-expressions-in-scripts
-for id in gate model diff quota install tools review publish; do ok; if grep -qF '${{' "$work/$id.sh"; then fail "step $id interpolates an expression into its script"; fi; done
+for id in gate model diff quota install tools review publish label; do ok; if grep -qF '${{' "$work/$id.sh"; then fail "step $id interpolates an expression into its script"; fi; done
 CASE=wiring/untrusted-text
 eq "$(grep -cE 'github\.event\.pull_request\.(title|body)' "$WF")" 2 "PR title/body referenced once each"
 eq "$(yq "${steps}[] | select(.id == \"review\") | .env.PR_TITLE" "$WF")" '${{ github.event.pull_request.title }}' "PR_TITLE via env"
