@@ -15,13 +15,18 @@ name: OpenCode PR Review (Reusable)
 # written to the job summary). A missing OPENCODE_API_KEY, a key OpenCode
 # rejects, and a model id OpenCode does not list fail the job red instead of
 # skipping it green. So does an opencode run still going 3 minutes before
-# timeout-minutes, which is stopped and prints opencode's own error log. A used
-# up usage limit also fails, before opencode starts, under its own annotation
-# title, "OpenCode quota used up", unless an owner, member or collaborator already
-# posted the PR sweep's review of this exact head (they can all push in a user's
-# repository; in an organization's, some may only read): that review stands in, and the job
-# passes with a notice. The sweep (repos-claude-config) looks for the title, posts
-# such a review with Claude and re-runs the job.
+# timeout-minutes, which is stopped and prints opencode's own error log.
+#
+# A used-up usage limit is not a failure of the PR: the job passes with a
+# warning titled "OpenCode quota used up" and labels the PR `needs:review`, which
+# holds it out of the PR sweep's merges. The job removes the label once a later run
+# reviews the PR, finds nothing left to review, or finds the PR sweep's review of
+# this exact head by an owner, member or collaborator (they can all push in a
+# user's repository; in an organization's, some may only read), which stands in for
+# OpenCode's. The sweep (repos-claude-config) looks for the label, posts such a
+# review with Claude and re-runs the job. In a repository without the label, or when
+# labelling fails, the job fails red under the same title, so an unreviewed PR never
+# just looks reviewed.
 #
 # The model cannot run commands, fetch URLs, or write anything except
 # .opencode-review/findings.json: OPENCODE_PERMISSION below denies every other
@@ -385,8 +390,12 @@ jobs:
               exit 0
             fi
             wait="$(tr -d '\r' < "$headers" | sed -n 's/^[Rr]etry-[Aa]fter: *\([0-9][0-9]*\)$/\1/p' | tail -n 1)"
-            echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL is used up${wait:+ (retry in $(( (wait + 59) / 60 )) minutes)}; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
-            exit 1
+            echo "OpenCode's usage limit for $MODEL is used up${wait:+ (retry in $(( (wait + 59) / 60 )) minutes)}."
+            {
+              echo "review=false"
+              echo "used_up=OpenCode's usage limit for $MODEL is used up${wait:+ (retry in $(( (wait + 59) / 60 )) minutes)}"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "No usage limit reported (HTTP $code)."
           echo "review=true" >> "$GITHUB_OUTPUT"
@@ -555,8 +564,9 @@ jobs:
             # that text from the pull request cannot match. small=true is the
             # model that names the session, not the reviewer.
             if grep -Eiq '^timestamp=[^ ]+ level=error [^"]*message="stream error" [^"]* small=false [^"]*error\.error="AI_APICallError: [^"]{0,40}usage limit' "$out/opencode.log" 2>/dev/null; then
-              echo "::error title=OpenCode quota used up::OpenCode's usage limit for $MODEL ran out during the review; nothing was reviewed. Re-run this job after the limit resets, or have the pull request reviewed another way"
-              exit 1
+              echo "OpenCode's usage limit for $MODEL ran out during the review."
+              echo "used_up=OpenCode's usage limit for $MODEL ran out during the review" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
             echo "::error title=OpenCode review::opencode run did not finish within ${budget} minutes and was stopped; nothing was reviewed"
             exit 1
@@ -572,6 +582,7 @@ jobs:
             exit 1
           fi
           cp "$findings" "$out/findings.json"
+          echo "review=true" >> "$GITHUB_OUTPUT"
           jq -rs '[.[] | select(.type == "step_finish") | .part.tokens // empty] as $t
             | "Tokens: \([$t[].input // 0] | add // 0) in, \([$t[].output // 0] | add // 0) out"' "$out/events.jsonl" 2>/dev/null || true
 
@@ -581,7 +592,7 @@ jobs:
       # `Select the diff to review` reads on the next push.
       - name: Publish the review
         id: publish
-        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true'
+        if: steps.gate.outputs.review == 'true' && steps.diff.outputs.review == 'true' && steps.quota.outputs.review == 'true' && steps.review.outputs.review == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -697,3 +708,37 @@ jobs:
           url="$(jq -r '.html_url // ""' "$out/posted.json")"
           echo "Posted ${url:-the review}"
           echo "OpenCode review posted: ${url:-see the pull request}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Runs only when no step failed, so `needs:review` changes only on a known
+      # outcome: added when the quota ran out, removed when the PR was reviewed,
+      # is covered by the sweep's review, or has nothing left to review. The label
+      # comes from gitops labels.tf and pr_sweep.py in repos-claude-config reads it.
+      # POST .../labels creates a label the repository lacks, which then breaks the
+      # apply that would create it, so the label is looked up first.
+      - name: Update the needs:review label
+        id: label
+        if: steps.gate.outputs.review == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.gate.outputs.pr }}
+          USED_UP: ${{ steps.quota.outputs.used_up || steps.review.outputs.used_up }}
+        run: |
+          set -euo pipefail
+          label='needs%3Areview'
+          err="$RUNNER_TEMP/opencode-label.err"
+          if [ -z "${USED_UP:-}" ]; then
+            if gh api --method DELETE "repos/$REPO/issues/$PR/labels/$label" > /dev/null 2> "$err"; then
+              echo "Removed needs:review."
+            elif ! grep -q 'HTTP 404' "$err"; then
+              echo "::warning title=OpenCode review::could not remove needs:review: $(head -c 300 "$err" | tr '\n' ' ')"
+            fi
+            exit 0
+          fi
+          if gh api "repos/$REPO/labels/$label" > /dev/null 2> "$err" \
+            && gh api --method POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=needs:review' > /dev/null 2> "$err"; then
+            echo "::warning title=OpenCode quota used up::$USED_UP; nothing was reviewed. Labelled needs:review. Re-run this job after the limit resets, or have the pull request reviewed another way"
+            exit 0
+          fi
+          echo "::error title=OpenCode quota used up::$USED_UP; nothing was reviewed, and the pull request could not be labelled needs:review ($(head -c 300 "$err" | tr '\n' ' ')). Re-run this job after the limit resets, or have the pull request reviewed another way"
+          exit 1
